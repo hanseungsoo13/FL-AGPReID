@@ -1,0 +1,5 @@
+SOURCE: logs/cargo_full_fedavg_dwa_seed42/checkpoint.pth
+OUTPUT: logs/cargo_full_fedavg_dwa_ft_seed42
+EPOCHS: 10
+LR: 0.0008
+WARMUP_FRACTION: 0.05

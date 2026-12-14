@@ -1,74 +1,96 @@
-# VDT-AGPReID
-View-decoupled Transformer for Person Re-identification under Aerial-ground Camera Network (CVPR'24) [[paper_link]](https://arxiv.org/abs/2403.14513)
+# Federated Aerial–Ground Person ReID with VDT
 
+## Environment and dataset
 
-## [1] Dataset: CARGO
-![CARGO](CARGO.jpg)
-### Introduction
-* CARGO is a large-scale aerial-ground person re-identification (AGPReID) dataset, which captured from a synthesized scene in Unity3D.
-* CARGO contains 13 cameras (8 ground and 5 aerial cameras), 5000 person IDs, and 108563 person images.
-* **Camera 1 $\sim$ 5 belong to aerial cameras, and Camera 6 $\sim$ 13 belong to ground cameras.**
-* In the aerial camera area, two different drone roaming strategies are designed according to the size of the surveillance area. For the small area (left area), we deploy one drone with a $90^\circ$ overhead view, allowing it to move counterclockwise around each street. For a large area (right area), we deploy individual drones on each of the four streets with a $45^\circ\sim60^\circ$ tilt view, allowing them to move back and forth on corresponding streets. 
-* Dataset Link: [Google Drive](https://drive.google.com/file/d/1yDjyH0VtW7efxP3vgQjIqTx2oafCB67t/view?usp=drive_link)
+The experiments use Python 3.7, PyTorch 1.8.1, torchvision 0.9.1, and CUDA 11.1. For example:
 
-### Setting
-* We split CARGO into the train (51,451 images with 2500 IDs) and test sets (51,024 images with the remaining 2500 IDs) with an almost 1:1 ratio.
-* **Testing Protocol 1 (ALL)** uses full test data and labels, which focuses on the comprehensive retrieval performance.
-* **Testing Protocol 2 (G $\leftrightarrow$ G)** only retains the data under the ground camera in the test set (60 query IDs with 134 images, 2404 gallery IDs with 18,444 images).
-* **Testing Protocol 3 (A $\leftrightarrow$ A)** only retains the data under the aerial camera in the test set (89 query IDs with 178 images, 2447 gallery IDs with 32,268 images).
-* **Testing Protocol 4 (A $\leftrightarrow$ G)** relabels the original test set into two domains (aerial and ground domain) based on the camera label.
-* The training set of all testing protocols retains same.
-
-### Annotation
-Annotations are preserved in the name of each image by the format ``camID_time_personID_index.jpg''. 
-
-> For example, ``Cam2_day_2519_320.jpg'' means that:
-> * Camera id is 2, and it belongs to the aerial view.
-> * Capture time is day. (day or night)
-> * Person id is 2519.
-> * Index is 320. (It has no practical meaning for you.)
-
-### License
-* The datasets can only be used for ACADEMIC PURPOSES. NO COMERCIAL USE is allowed.
-* Copyright © Sun Yat-sen University. All rights reserved.
-
-## [2] Method: View-decoupled Transformer
-![VDT](VDT.png)
-### Requirements
-#### Step1: Prepare enviorments
-Please refer to [INSTALL.md](./INSTALL.md).
-
-#### Step2: Prepare datasets
-Download the CARGO dataset and modify the dataset path.
-Line 22, 60, 100 and 140 in  [cargo.py](./fastreid/data/datasets/cargo.py) .
-> self.data_dir = XXX
-
-#### Step3: Prepare ViT Pre-trained Models
-Download the ViT-base Pre-trained model and modify the path. Line 11 in [VDT.yml](./configs/CARGO/VDT.yml):
-> PRETRAIN_PATH: XXX
-
-### Training & Testing
-Training VDT on the CARGO dataset with one GPU:
-```
-CUDA_VISIBLE_DEVICES=0 python3 tools/train_net.py --config-file ./configs/CARGO/VDT.yml MODEL.DEVICE "cuda:0"
+```bash
+conda create -n fastreid python=3.7 -y
+conda activate fastreid
+conda install pytorch=1.8.1 torchvision=0.9.1 cudatoolkit=11.1 -c pytorch -c conda-forge
+pip install yacs termcolor tabulate tensorboard scikit-learn easydict prettytable opencv-python matplotlib scipy Pillow pyyaml gdown
 ```
 
-Testing VDT on the CARGO dataset:
-```
-CUDA_VISIBLE_DEVICES=1 python3 tools/train_net.py --config-file ./configs/CARGO/VDT.yml --eval-only MODEL.WEIGHTS your_model_pth_path MODEL.DEVICE "cuda:0"
+Download the [CARGO dataset](https://drive.google.com/file/d/1yDjyH0VtW7efxP3vgQjIqTx2oafCB67t/view?usp=drive_link) and arrange the official splits as follows:
+
+```text
+~/dataset/ReID/CARGO/
+  train/Cam1/...jpg ... Cam13/...jpg
+  query/Cam1/...jpg ... Cam13/...jpg
+  gallery/Cam1/...jpg ... Cam13/...jpg
 ```
 
-### Acknowledgement
-Codebase from [fast-reid](https://github.com/JDAI-CV/fast-reid). So please refer to that repository for more usage.
+Cameras 1–5 form the Aerial client and cameras 6–13 form the Ground client. Set `DATA_ROOT` in each training YAML if the dataset is elsewhere. Place the ViT-Base/16 ImageNet pretrained weights `jx_vit_base_p16_224-80ecf9dd.pth` in the repository root, or set `PRETRAIN` in each training YAML to its path. Run all commands below from the repository root.
 
-## [3] Citation
-If you find this code useful for your research, please kindly cite the following papers:
+The supplied YAML files use the full official training split, seed 42, batch size 64, 20 rounds, one local epoch per round, and 10 FT epochs. `DEVICE: cuda:0` addresses the GPU exposed by `CUDA_VISIBLE_DEVICES`. Existing output directories are never overwritten: before rerunning, change `OUTPUT` in the training YAML and change both `SOURCE` and `OUTPUT` in its FT YAML accordingly. Evaluation also refuses to overwrite an existing output file.
+
+## Training
+
+Choose a GPU by changing `CUDA_VISIBLE_DEVICES`; train the methods needed for Tables 1–3:
+
+```bash
+# Independent
+CUDA_VISIBLE_DEVICES=0 python tools/train_fl.py --config-file configs/Federated/cargo_full_local_seed42_20261210.yml
+
+# FedAvg (sample-count weights)
+CUDA_VISIBLE_DEVICES=0 python tools/train_fl.py --config-file configs/Federated/cargo_full_fedavg_seed42_20261210.yml
+
+# FedAvg Equal
+CUDA_VISIBLE_DEVICES=0 python tools/train_fl.py --config-file configs/Federated/cargo_full_fedavg_equal_seed42.yml
+
+# FedAvg + DPS
+CUDA_VISIBLE_DEVICES=0 python tools/train_fl.py --config-file configs/Federated/cargo_full_fedavg_dps_seed42.yml
+
+# FedAvg + DWA
+CUDA_VISIBLE_DEVICES=0 python tools/train_fl.py --config-file configs/Federated/cargo_full_fedavg_dwa_seed42.yml
+
+# FedAvg + DPS + DWA
+CUDA_VISIBLE_DEVICES=0 python tools/train_fl.py --config-file configs/Federated/cargo_full_fedsupwa_seed42.yml
 ```
-@InProceedings{Zhang_2024_CVPR,
-    author    = {Zhang, Quan and Wang, Lei and Patel, Vishal M. and Xie, Xiaohua and Lai, Jian-Huang},
-    title     = {View-decoupled Transformer for Person Re-identification under Aerial-ground Camera Network},
-    booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition},
-    year      = {2024}
-}
+
+DPS and DWA are adaptations of FedSupWA to the existing VDT/FedAvg training loop. The server aggregates backbones; client-specific classifier heads remain local.
+
+## Fine-tuning
+
+Run the corresponding training command first. Each FT YAML loads its `SOURCE` checkpoint and writes a new checkpoint to `OUTPUT`.
+
+```bash
+# Independent + FT
+CUDA_VISIBLE_DEVICES=0 python tools/personalize_fl.py --config-file configs/Federated/cargo_full_local_ft_seed42_20261210.yml
+
+# FedAvg + FT
+CUDA_VISIBLE_DEVICES=0 python tools/personalize_fl.py --config-file configs/Federated/cargo_full_fedavg_ft_seed42_20261210.yml
+
+# FedAvg Equal + FT
+CUDA_VISIBLE_DEVICES=0 python tools/personalize_fl.py --config-file configs/Federated/cargo_full_fedavg_equal_ft_seed42.yml
+
+# FedAvg + DWA + FT
+CUDA_VISIBLE_DEVICES=0 python tools/personalize_fl.py --config-file configs/Federated/cargo_full_fedavg_dwa_ft_seed42.yml
 ```
-If you have any question, please feel free to contact me. E-mail: zhangq48@mail2.sysu.edu.cn
+
+## Evaluation
+
+Evaluate the official test split using `global` for federated models before FT and `local` for Independent or personalized models. Set the checkpoint to the `OUTPUT` directory of the corresponding YAML. For example:
+
+```bash
+mkdir -p results
+CUDA_VISIBLE_DEVICES=0 python tools/eval_fl.py --checkpoint logs/cargo_full_fedavg_seed42_20261210/checkpoint.pth --models global --split test --output results/fedavg.json
+CUDA_VISIBLE_DEVICES=0 python tools/eval_fl.py --checkpoint logs/cargo_full_fedavg_ft_seed42_20261210/checkpoint.pth --models local --split test --output results/fedavg_ft.json
+```
+
+The output JSON contains AA, GG, AG, and GA mAP, rank-1/5/10, and valid-query counts. Same-view mAP is the arithmetic mean of AA and GG; cross-view mAP is the mean of AG and GA. For `local`, each image uses its view-specific client model. Same-camera matches of the same ID and identical images are excluded, and queries without a valid match are omitted.
+
+| Method | Checkpoint directory under `logs/` | `--models` |
+|---|---|---|
+| Independent | `cargo_full_local_seed42_20261210` | `local` |
+| Independent + FT | `cargo_full_local_ft_seed42_20261210` | `local` |
+| FedAvg | `cargo_full_fedavg_seed42_20261210` | `global` |
+| FedAvg + FT | `cargo_full_fedavg_ft_seed42_20261210` | `local` |
+| FedAvg Equal | `cargo_full_fedavg_equal_seed42` | `global` |
+| FedAvg Equal + FT | `cargo_full_fedavg_equal_ft_seed42` | `local` |
+| FedAvg + DPS | `cargo_full_fedavg_dps_seed42` | `global` |
+| FedAvg + DWA | `cargo_full_fedavg_dwa_seed42` | `global` |
+| FedAvg + DWA + FT | `cargo_full_fedavg_dwa_ft_seed42` | `local` |
+| FedAvg + DPS + DWA | `cargo_full_fedsupwa_seed42` | `global` |
+
+Replace the checkpoint directory and output filename in the example to evaluate each method. For training, `tools/train_fl.py` uses `fastreid/federated/training.py`; FT and evaluation use `tools/personalize_fl.py` and `tools/eval_fl.py`. The underlying VDT and FastReID implementation is retained.

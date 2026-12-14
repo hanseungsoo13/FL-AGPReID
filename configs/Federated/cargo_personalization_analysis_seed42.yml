@@ -1,0 +1,11 @@
+OUTPUT: outputs/analysis_cargo_full_seed42_20261211
+DEVICE: cuda:0
+BATCH_SIZE: 64
+METHODS:
+  FedAvg: logs/cargo_full_fedavg_seed42_20261210
+  FedAvg + FT: logs/cargo_full_fedavg_ft_seed42_20261210
+  Ditto FT 0.1: logs/cargo_full_ditto_ft_lambda_0p1_seed42
+  Ditto FT 1: logs/cargo_full_ditto_ft_lambda_1_seed42
+  Ditto FT 2: logs/cargo_full_ditto_ft_lambda_2_seed42
+  Ditto Joint 0.1: logs/cargo_full_ditto_joint_matched_lambda_0p1_seed42
+  Ditto Joint 1: logs/cargo_full_ditto_joint_matched_lambda_1p0_seed42

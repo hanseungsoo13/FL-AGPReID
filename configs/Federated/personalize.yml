@@ -1,0 +1,6 @@
+# Set SOURCE and OUTPUT to distinct paths before running.
+SOURCE: logs/federated_agreidv2/checkpoint.pth
+OUTPUT: logs/personalized_agreidv2
+EPOCHS: 10
+LR: 0.0008
+WARMUP_FRACTION: 0.05

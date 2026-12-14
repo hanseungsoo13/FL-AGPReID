@@ -1,0 +1,5 @@
+SOURCE: logs/cargo_full_local_seed42_20261210/checkpoint.pth
+OUTPUT: logs/cargo_full_local_ft_seed42_20261210
+EPOCHS: 10
+LR: 0.0008
+WARMUP_FRACTION: 0.05
