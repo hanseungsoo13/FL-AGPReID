@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Experiment artifacts and model weights
+/logs/
+/outputs/
+/results/
+*.pth
+*.pt
+*.ckpt
+
+# Local environments
+.venv/
+venv/
