@@ -13,7 +13,6 @@ from fastreid.data.common import CommDataset
 from fastreid.data.build import build_reid_train_loader
 from fastreid.data.transforms import build_transforms
 from fastreid.federated.data import load_data
-from fastreid.federated.ditto import backbone_penalty, reference_parameters, log_penalty
 from fastreid.federated.training import make_cfg
 from fastreid.modeling import build_model
 from fastreid.solver import build_optimizer
@@ -27,9 +26,8 @@ def main():
     with open(args.config_file) as f: p = yaml.safe_load(f)
     source = torch.load(p['SOURCE'], map_location='cpu')
     s = source['settings']
-    lam = float(p.get('LAMBDA', 0.0))
-    if lam < 0: raise ValueError('LAMBDA must be nonnegative')
-    if lam and source['global_backbone'] is None: raise ValueError('Ditto FT requires a global backbone')
+    if p.get('LAMBDA', 0):
+        raise ValueError('Ditto regularization is not supported by this FT tool')
     output = Path(p['OUTPUT'])
     if output.exists(): raise FileExistsError('Choose a new OUTPUT directory: {}'.format(output))
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
@@ -46,7 +44,6 @@ def main():
         loader = iter(build_reid_train_loader(cfg, train_set=dataset))
         model = build_model(cfg); model.load_state_dict(state)
         if source['global_backbone'] is not None: model.backbone.load_state_dict(source['global_backbone'])
-        reference = reference_parameters(model.backbone) if lam else None
         model.train()
         optimizer, _ = build_optimizer(cfg, model, contiguous=False)
         scaler = torch.cuda.amp.GradScaler(enabled=s['AMP'] and s['DEVICE'].startswith('cuda'))
@@ -61,10 +58,7 @@ def main():
                 for key in ('images', 'targets', 'camids'): batch[key] = batch[key].to(s['DEVICE'])
                 optimizer.zero_grad()
                 with torch.cuda.amp.autocast(enabled=scaler.is_enabled()): reid_loss = sum(model(batch).values())
-                penalty = backbone_penalty(model.backbone, reference) if lam else None
-                loss = reid_loss + lam * penalty if lam else reid_loss
-                if lam and (step == 0 or step == total - 1 or (step + 1) % max(1, total // p['EPOCHS']) == 0):
-                    log_penalty(model, reid_loss, penalty, lam, '{} step={}/{}'.format(view, step + 1, total))
+                loss = reid_loss
                 if not torch.isfinite(loss): raise RuntimeError('Non-finite loss')
                 scaler.scale(loss).backward(); scaler.step(optimizer); scaler.update(); storage.step()
         source['clients'][view] = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}

@@ -1,5 +1,0 @@
-SOURCE: logs/cargo_toy_local_20261210_01/checkpoint.pth
-OUTPUT: logs/cargo_toy_local_ft_20261210_01
-EPOCHS: 10
-LR: 0.0008
-WARMUP_FRACTION: 0.05

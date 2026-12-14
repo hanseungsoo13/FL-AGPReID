@@ -1,7 +1,0 @@
-FEDAVG_GLOBAL: logs/cargo_full_fedavg_seed42_20261210/checkpoint.pth
-FEDAVG_FT: logs/cargo_full_fedavg_ft_seed42_20261210/checkpoint.pth
-DWA_GLOBAL: logs/cargo_full_fedavg_dwa_seed42/checkpoint.pth
-DWA_FT: logs/cargo_full_fedavg_dwa_ft_seed42/checkpoint.pth
-OUTPUT: logs/analysis_feature_metrics_all_cargo_seed42_20261214
-DEVICE: cuda:0
-BATCH_SIZE: 64

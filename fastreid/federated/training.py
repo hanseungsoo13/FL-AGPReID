@@ -17,7 +17,7 @@ from fastreid.data.datasets.agreidv2 import split_train_ids
 from .aggregation import weighted_average, fedavg_weights
 from .data import load_data
 from .fedsupwa import dps_mask, suppress_update, softmax_weights, batch_performance, update_statistics, mask_layer_means, dps_analysis
-from .ditto import backbone_penalty, reference_parameters, round_steps, preserve_rng, log_penalty, PersonalIdentitySampler
+from .rng import preserve_rng
 
 
 def make_cfg(s, num_classes, pretrain):
@@ -68,10 +68,9 @@ def train(settings):
         loaders[name] = build_reid_train_loader(cfg, train_set=ds)
         sizes[name] = len(items)
         del model
-    is_ditto = s['METHOD'] == 'ditto'
     is_supwa = s['METHOD'] == 'fedsupwa'
-    if s['METHOD'] not in ('local', 'fedavg', 'ditto', 'fedsupwa'):
-        raise ValueError('METHOD must be local, fedavg, ditto or fedsupwa')
+    if s['METHOD'] not in ('local', 'fedavg', 'fedsupwa'):
+        raise ValueError('METHOD must be local, fedavg or fedsupwa')
     aggregation_weighting = s.get('AGGREGATION_WEIGHTING', 'samples')
     if aggregation_weighting != 'samples' and s['METHOD'] != 'fedavg':
         raise ValueError('AGGREGATION_WEIGHTING is supported for FedAvg only')
@@ -83,27 +82,6 @@ def train(settings):
         raise ValueError('ANALYZE_DPS requires METHOD: fedsupwa and DPS_ENABLED: true')
     masks = {name: {} for name in clients}
     parameter_keys = None
-    personal_models, personal_optimizers, personal_scalers, personal_loaders = {}, {}, {}, {}
-    if is_ditto:
-        lam = float(s['DITTO_LAMBDA'])
-        if lam < 0 or s['PERSONAL_EPOCHS'] <= 0:
-            raise ValueError('DITTO_LAMBDA must be nonnegative and PERSONAL_EPOCHS positive')
-        # Isolate personal initialization; asynchronous global loading can still affect reproducibility.
-        with preserve_rng():
-            for name in clients:
-                cfg = cfgs[name].clone()
-                cfg.MODEL.BACKBONE.PRETRAIN = False
-                cfg.SOLVER.BASE_LR = s['PERSONAL_LR']
-                model = build_model(cfg); model.load_state_dict(states[name]); model.train()
-                optimizer, _ = build_optimizer(cfg, model, contiguous=False)
-                personal_models[name] = model
-                personal_optimizers[name] = optimizer
-                personal_scalers[name] = torch.cuda.amp.GradScaler(enabled=s['AMP'] and s['DEVICE'].startswith('cuda'))
-                ds = loaders[name].dataset
-                seed = s['SEED'] + 20000 + (name == 'Ground')
-                sampler = PersonalIdentitySampler(ds.img_items, batch, instances, seed)
-                generator = torch.Generator().manual_seed(seed)
-                personal_loaders[name] = iter(torch.utils.data.DataLoader(ds, batch_size=batch, sampler=sampler, num_workers=s['WORKERS'], collate_fn=fast_batch_collator, pin_memory=True, generator=generator))
     global_backbone = initial
     for round_no in range(s['ROUNDS']):
         backs = []
@@ -113,7 +91,7 @@ def train(settings):
             cfg.MODEL.BACKBONE.PRETRAIN = False
             model = build_model(cfg)
             model.load_state_dict(states[name])
-            if s['METHOD'] in ('fedavg', 'ditto', 'fedsupwa'): model.backbone.load_state_dict(global_backbone)
+            if s['METHOD'] in ('fedavg', 'fedsupwa'): model.backbone.load_state_dict(global_backbone)
             if is_supwa and parameter_keys is None:
                 parameter_keys = {key for key, p in model.backbone.named_parameters() if p.is_floating_point()}
             model.train()
@@ -160,42 +138,7 @@ def train(settings):
             backs.append(local_backbone)
             print('round={} client={} loss={:.4f} updates={}'.format(round_no + 1, name, loss.item(), steps * s['LOCAL_EPOCHS']), flush=True)
             del model, optimizer
-            if is_ditto:
-                # The reference is w^t, held fixed until both clients finish the round.
-                with preserve_rng():
-                    random.seed(s['SEED'] + 10000 + 2 * round_no + (name == 'Ground'))
-                    np.random.seed(s['SEED'] + 10000 + 2 * round_no + (name == 'Ground'))
-                    torch.manual_seed(s['SEED'] + 10000 + 2 * round_no + (name == 'Ground'))
-                    personal = personal_models[name]
-                    if s.get('PERSONAL_RESET_OPTIMIZER', False):
-                        personal_cfg = cfgs[name].clone()
-                        personal_cfg.SOLVER.BASE_LR = s['PERSONAL_LR']
-                        personal_optimizers[name], _ = build_optimizer(personal_cfg, personal, contiguous=False)
-                        personal_scalers[name] = torch.cuda.amp.GradScaler(enabled=s['AMP'] and s['DEVICE'].startswith('cuda'))
-                    optim = personal_optimizers[name]
-                    pscaler = personal_scalers[name]
-                    reference = {key: global_backbone[key].to(s['DEVICE']) for key, _ in personal.backbone.named_parameters()}
-                    nsteps = round_steps(steps, s['PERSONAL_EPOCHS'], round_no, s['ROUNDS'])
-                    total_p = steps * s['PERSONAL_EPOCHS']
-                    start_p = total_p * round_no // s['ROUNDS']
-                    warmup_p = max(1, int(total_p * s['WARMUP_FRACTION']))
-                    with EventStorage() as pstorage:
-                        for j in range(nsteps):
-                            step = start_p + j
-                            factor = (0.01 + 0.99 * step / warmup_p) if step < warmup_p else 0.5 * (1 + math.cos(math.pi * (step - warmup_p) / max(1, total_p - warmup_p)))
-                            for group in optim.param_groups: group['lr'] = s['PERSONAL_LR'] * factor
-                            batch_data = next(personal_loaders[name])
-                            for key in ('images', 'targets', 'camids'): batch_data[key] = batch_data[key].to(s['DEVICE'])
-                            optim.zero_grad()
-                            with torch.cuda.amp.autocast(enabled=pscaler.is_enabled()): reid_loss = sum(personal(batch_data).values())
-                            penalty = backbone_penalty(personal.backbone, reference) if lam else None
-                            loss = reid_loss + lam * penalty if lam else reid_loss
-                            if lam and j == nsteps - 1: log_penalty(personal, reid_loss, penalty, lam, 'personal round={} client={}'.format(round_no + 1, name))
-                            if not torch.isfinite(loss): raise RuntimeError('Non-finite personal loss')
-                            pscaler.scale(loss).backward(); pscaler.step(optim); pscaler.update(); pstorage.step()
-                    print('personal round={} client={} updates={} total_updates={}'.format(round_no + 1, name, nsteps, start_p + nsteps), flush=True)
-                    del reference
-        if s['METHOD'] in ('fedavg', 'ditto', 'fedsupwa'):
+        if s['METHOD'] in ('fedavg', 'fedsupwa'):
             if is_supwa:
                 weights = softmax_weights(scores) if dwa_enabled else [sizes[n] / sum(sizes.values()) for n in clients]
                 raw_stats = update_statistics(global_backbone, raw_backs, parameter_keys)
@@ -215,8 +158,7 @@ def train(settings):
                 print('FedSupWA round={} weights={} scores={}'.format(round_no + 1, weights, scores), flush=True)
             else:
                 global_backbone = weighted_average(backs, fedavg_weights([sizes[n] for n in clients], aggregation_weighting))
-        checkpoint_clients = {name: {k: v.detach().cpu().clone() for k, v in model.state_dict().items()} for name, model in personal_models.items()} if is_ditto else states
-        torch.save({'settings': s, 'round': round_no + 1, 'global_backbone': global_backbone if s['METHOD'] in ('fedavg', 'ditto', 'fedsupwa') else None, 'clients': checkpoint_clients, 'global_clients': states if is_ditto else None, 'sizes': sizes, 'train_ids': sorted({x[1] for x in data}), 'val_ids': sorted({x[1] for x in val})}, str(output / 'checkpoint.pth'))
+        torch.save({'settings': s, 'round': round_no + 1, 'global_backbone': global_backbone if s['METHOD'] in ('fedavg', 'fedsupwa') else None, 'clients': states, 'global_clients': None, 'sizes': sizes, 'train_ids': sorted({x[1] for x in data}), 'val_ids': sorted({x[1] for x in val})}, str(output / 'checkpoint.pth'))
 
 
 def validation_cross_view(s, cfgs, states, backbone, val):

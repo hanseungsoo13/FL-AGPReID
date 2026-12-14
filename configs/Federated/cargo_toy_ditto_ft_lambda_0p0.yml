@@ -1,6 +1,0 @@
-SOURCE: logs/cargo_toy_fedavg_20261210_0740/checkpoint.pth
-OUTPUT: logs/cargo_toy_ditto_ft_lambda_0p0
-EPOCHS: 10
-LR: 0.0008
-WARMUP_FRACTION: 0.05
-LAMBDA: 0.0

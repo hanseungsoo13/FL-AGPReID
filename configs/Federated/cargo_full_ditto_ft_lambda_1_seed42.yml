@@ -1,6 +1,0 @@
-SOURCE: logs/cargo_full_fedavg_seed42_20261210/checkpoint.pth
-OUTPUT: logs/cargo_full_ditto_ft_lambda_1_seed42
-EPOCHS: 10
-LR: 0.0008
-WARMUP_FRACTION: 0.05
-LAMBDA: 1.0
