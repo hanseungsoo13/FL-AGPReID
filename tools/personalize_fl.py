@@ -14,6 +14,7 @@ from fastreid.data.build import build_reid_train_loader
 from fastreid.data.transforms import build_transforms
 from fastreid.federated.data import load_data
 from fastreid.federated.training import make_cfg
+from fastreid.federated.snapshots import save_client_epoch, merge_client_epochs
 from fastreid.modeling import build_model
 from fastreid.solver import build_optimizer
 from fastreid.utils.events import EventStorage
@@ -61,10 +62,14 @@ def main():
                 loss = reid_loss
                 if not torch.isfinite(loss): raise RuntimeError('Non-finite loss')
                 scaler.scale(loss).backward(); scaler.step(optimizer); scaler.update(); storage.step()
+                if p.get('SAVE_EPOCH_CHECKPOINTS', False) and (step + 1) % (len(items) // s['BATCH_SIZE']) == 0:
+                    save_client_epoch(output, view, (step + 1) // (len(items) // s['BATCH_SIZE']), model.state_dict())
         source['clients'][view] = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         print('{} loss={:.4f} updates={}'.format(view, loss.item(), total), flush=True)
         del model, optimizer
     source['personalization'] = p
     torch.save(source, str(output / 'checkpoint.pth'))
+    if p.get('SAVE_EPOCH_CHECKPOINTS', False):
+        merge_client_epochs(output, source, p['EPOCHS'])
 
 if __name__ == '__main__': main()

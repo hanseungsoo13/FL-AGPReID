@@ -7,9 +7,11 @@ The experiments use Python 3.7, PyTorch 1.8.1, torchvision 0.9.1, and CUDA 11.1.
 ```bash
 conda create -n fastreid python=3.7 -y
 conda activate fastreid
-conda install pytorch=1.8.1 torchvision=0.9.1 cudatoolkit=11.1 -c pytorch -c conda-forge
+conda install pytorch=1.8.1 torchvision=0.9.1 cudatoolkit=11.1 mkl=2021.4 intel-openmp=2021.4 -c pytorch -c conda-forge
 pip install yacs termcolor tabulate tensorboard scikit-learn easydict prettytable opencv-python matplotlib scipy Pillow pyyaml gdown
 ```
+
+The MKL and Intel OpenMP versions prevent a PyTorch 1.8.1 `iJIT_NotifyEvent` import error observed with MKL 2025.
 
 Download the [CARGO dataset](https://drive.google.com/file/d/1yDjyH0VtW7efxP3vgQjIqTx2oafCB67t/view?usp=drive_link) and arrange the official splits as follows:
 

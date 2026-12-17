@@ -1,0 +1,9 @@
+DATA_ROOT: ~/dataset/ReID/CARGO
+MANIFEST: logs/analysis_fedavg_identity_full_20261216/manifest.json
+DEVICE: cuda:0
+BATCH_SIZE: 64
+OUTPUT: logs/analysis_singleview_head_features_20epoch_20261216
+MODELS:
+  centralized: logs/cargo_centralized_no_view_loss_seed42_20261216/checkpoint.pth
+  singleview_shared_head: logs/cargo_centralized_singleview_shared_head_20epochs_seed42_20261216_resume/checkpoint.pth
+  singleview_separate_heads: logs/cargo_centralized_singleview_separate_heads_20epochs_seed42_20261216_resume/checkpoint.pth

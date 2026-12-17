@@ -1,0 +1,21 @@
+DATASET: cargo
+DATA_ROOT: ~/dataset/ReID/CARGO
+VDT_CONFIG: configs/CARGO/VDT.yml
+PRETRAIN: jx_vit_base_p16_224-80ecf9dd.pth
+OUTPUT: logs/cargo_centralized_singleview_separate_heads_60epochs_seed42_20261216
+DEVICE: cuda:0
+SEED: 42
+METHOD: centralized
+ROUNDS: 60
+LOCAL_EPOCHS: 1
+BATCH_SIZE: 64
+INSTANCES: 4
+WORKERS: 4
+LR: 0.008
+WARMUP_FRACTION: 0.05
+VAL_FRACTION: 0
+TOY_IDS: null
+AMP: true
+
+SEPARATE_HEADS: true
+CHECKPOINT_PERIOD: 20

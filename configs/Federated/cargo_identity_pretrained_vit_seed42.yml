@@ -1,0 +1,6 @@
+TRAIN_CONFIG: configs/Federated/cargo_full_fedavg_seed42_20261210.yml
+PRETRAIN: jx_vit_base_p16_224-80ecf9dd.pth
+MANIFEST: logs/analysis_fedavg_identity_full_20261216/manifest.json
+DEVICE: cuda:0
+BATCH_SIZE: 64
+OUTPUT: logs/analysis_fedavg_identity_full_20261216/pretrained_vit_features.npz

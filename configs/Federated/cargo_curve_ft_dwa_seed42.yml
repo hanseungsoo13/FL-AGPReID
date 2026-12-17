@@ -1,0 +1,6 @@
+SOURCE: logs/cargo_full_fedavg_dwa_seed42/checkpoint.pth
+OUTPUT: logs/curve_ft_dwa_seed42_20261215
+EPOCHS: 10
+LR: 0.0008
+WARMUP_FRACTION: 0.05
+SAVE_EPOCH_CHECKPOINTS: true

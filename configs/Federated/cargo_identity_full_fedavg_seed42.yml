@@ -1,0 +1,8 @@
+MANIFEST: logs/analysis_fedavg_identity_full_20261216/manifest.json
+BASE_FEATURES: logs/analysis_feature_metrics_all_cargo_seed42_20261214/fedavg_global_features.npz
+CHECKPOINT: logs/cargo_full_fedavg_seed42_20261210/checkpoint.pth
+CLIENT: Aerial
+GLOBAL_BACKBONE: true
+DEVICE: cuda:0
+BATCH_SIZE: 64
+OUTPUT: logs/analysis_fedavg_identity_full_20261216/fedavg_features.npz

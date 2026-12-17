@@ -3,6 +3,7 @@ import copy
 import json
 import math
 import random
+import shutil
 from pathlib import Path
 import numpy as np
 import torch
@@ -38,6 +39,8 @@ def make_cfg(s, num_classes, pretrain):
 
 def train(settings):
     s = settings
+    if not isinstance(s.get('ROUND_CHECKPOINT_PERIOD', 1), int) or s.get('ROUND_CHECKPOINT_PERIOD', 1) < 1:
+        raise ValueError('ROUND_CHECKPOINT_PERIOD must be a positive integer')
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
     if Path(s['OUTPUT']).exists():
         raise FileExistsError('Choose a new OUTPUT directory: {}'.format(s['OUTPUT']))
@@ -83,7 +86,15 @@ def train(settings):
     masks = {name: {} for name in clients}
     parameter_keys = None
     global_backbone = initial
-    for round_no in range(s['ROUNDS']):
+    start_round = 0
+    if s.get('RESUME_CHECKPOINT'):
+        checkpoint = torch.load(s['RESUME_CHECKPOINT'], map_location='cpu')
+        start_round = checkpoint['round']
+        states = checkpoint['clients']
+        global_backbone = checkpoint['global_backbone']
+        print('Resuming from round {}'.format(start_round), flush=True)
+    iterations = {name: iter(loader) for name, loader in loaders.items()}
+    for round_no in range(start_round, s['ROUNDS']):
         backs = []
         raw_backs, scores, client_metrics = [], [], {}
         for name in clients:
@@ -100,7 +111,7 @@ def train(settings):
             steps = len(clients[name]) // batch
             total = s['ROUNDS'] * s['LOCAL_EPOCHS'] * steps
             warmup = max(1, int(total * s['WARMUP_FRACTION']))
-            iteration = iter(loaders[name])
+            iteration = iterations[name]
             with EventStorage() as storage:
                 for j in range(s['LOCAL_EPOCHS'] * steps):
                     step = round_no * s['LOCAL_EPOCHS'] * steps + j
@@ -159,6 +170,9 @@ def train(settings):
             else:
                 global_backbone = weighted_average(backs, fedavg_weights([sizes[n] for n in clients], aggregation_weighting))
         torch.save({'settings': s, 'round': round_no + 1, 'global_backbone': global_backbone if s['METHOD'] in ('fedavg', 'fedsupwa') else None, 'clients': states, 'global_clients': None, 'sizes': sizes, 'train_ids': sorted({x[1] for x in data}), 'val_ids': sorted({x[1] for x in val})}, str(output / 'checkpoint.pth'))
+        period = s.get('ROUND_CHECKPOINT_PERIOD', 1)
+        if s.get('SAVE_ROUND_CHECKPOINTS', False) and (round_no + 1) % period == 0:
+            shutil.copyfile(str(output / 'checkpoint.pth'), str(output / ('round_%02d.pth' % (round_no + 1))))
 
 
 def validation_cross_view(s, cfgs, states, backbone, val):

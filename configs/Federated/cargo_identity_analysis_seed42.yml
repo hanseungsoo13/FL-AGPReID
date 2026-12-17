@@ -1,0 +1,11 @@
+MANIFEST: logs/analysis_feature_metrics_all_cargo_seed42_20261214/manifest.json
+FEATURES:
+  aerial: logs/analysis_fedavg_identity_20261216/aerial_features.npz
+  ground: logs/analysis_fedavg_identity_20261216/ground_features.npz
+  fedavg: logs/analysis_feature_metrics_all_cargo_seed42_20261214/fedavg_global_features.npz
+OUTPUT: logs/analysis_fedavg_identity_20261216
+PAIR_SAMPLES: 100000
+CKA_SAMPLES: 5000
+SEED: 42
+DATA_ROOT: ~/dataset/ReID/CARGO
+DEVICE: cuda:0

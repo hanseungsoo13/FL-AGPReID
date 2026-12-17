@@ -1,0 +1,6 @@
+CHECKPOINT: logs/cargo_full_local_seed42_20261210/checkpoint.pth
+MANIFEST: logs/analysis_feature_metrics_all_cargo_seed42_20261214/manifest.json
+CLIENT: Aerial
+DEVICE: cuda:0
+BATCH_SIZE: 64
+OUTPUT: logs/analysis_fedavg_identity_20261216/aerial_features.npz
