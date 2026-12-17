@@ -1,0 +1,8 @@
+MANIFEST: logs/analysis_fedavg_identity_full_20261216/manifest.json
+MODELS:
+  fedavg: logs/cargo_full_fedavg_60rounds_seed42_20261216_resume/checkpoint.pth
+  centralized: logs/cargo_centralized_no_view_loss_64epoch_seed42_20261216_resume/checkpoint.pth
+OUTPUT: logs/analysis_fedavg_identity_60epoch_20261217/layerwise_cka
+DATA_ROOT: ~/dataset/ReID/CARGO
+DEVICE: cuda:6
+BATCH_SIZE: 64

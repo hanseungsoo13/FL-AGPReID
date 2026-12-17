@@ -1,0 +1,7 @@
+MANIFEST: logs/analysis_fedavg_identity_full_20261216/manifest.json
+CHECKPOINT: logs/cargo_full_fedavg_60rounds_seed42_20261216_resume/checkpoint.pth
+CLIENT: Aerial
+GLOBAL_BACKBONE: true
+DEVICE: cuda:6
+BATCH_SIZE: 64
+OUTPUT: logs/analysis_fedavg_identity_60epoch_20261217/fedavg_features.npz

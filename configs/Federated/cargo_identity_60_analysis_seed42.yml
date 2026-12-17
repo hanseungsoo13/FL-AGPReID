@@ -1,0 +1,14 @@
+MANIFEST: logs/analysis_fedavg_identity_full_20261216/manifest.json
+FEATURES:
+  aerial: logs/analysis_fedavg_identity_60epoch_20261217/aerial_features.npz
+  ground: logs/analysis_fedavg_identity_60epoch_20261217/ground_features.npz
+  fedavg: logs/analysis_fedavg_identity_60epoch_20261217/fedavg_features.npz
+  centralized: logs/analysis_fedavg_identity_60epoch_20261217/centralized_features.npz
+  pretrained_vit: logs/analysis_fedavg_identity_full_20261216/pretrained_vit_features.npz
+OUTPUT: logs/analysis_fedavg_identity_60epoch_20261217
+PAIR_SAMPLES: 100000
+CKA_SAMPLES: 5000
+COVARIANCE_PAIRS: 20000
+SEED: 42
+DATA_ROOT: ~/dataset/ReID/CARGO
+DEVICE: cuda:6
