@@ -1,0 +1,5 @@
+CHECKPOINT: experiments/agreidv2_resnet50_fedavg_view_triplet_300_seed42/output_manual/round_0300.pth
+OUTPUT: experiments/agreidv2_resnet50_fedavg_view_triplet_300_seed42/eval_manual_round300.json
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
