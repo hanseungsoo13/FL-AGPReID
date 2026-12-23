@@ -96,3 +96,40 @@ The output JSON contains AA, GG, AG, and GA mAP, rank-1/5/10, and valid-query co
 | FedAvg + DPS + DWA | `cargo_full_fedsupwa_seed42` | `global` |
 
 Replace the checkpoint directory and output filename in the example to evaluate each method. For training, `tools/train_fl.py` uses `fastreid/federated/training.py`; FT and evaluation use `tools/personalize_fl.py` and `tools/eval_fl.py`. The underlying VDT and FastReID implementation is retained.
+
+### Camera-client ViT FedAvg
+
+`CLIENT_SPLIT: camera` creates one client per CARGO camera present in the official train split. ViT is shared by sample-weighted FedAvg; each client's ID classifier stays local. Set `DATA_ROOT`, `PRETRAIN`, and `OUTPUT` in the YAML for your environment. This is a standard ViT experiment, not VDT, and uses the official query/gallery with same-camera positives excluded.
+
+```bash
+CUDA_VISIBLE_DEVICES=6 python tools/train_fl.py --config-file configs/Federated/cargo_camera_vit_fedavg_seed42.yml
+CUDA_VISIBLE_DEVICES=6 python tools/eval_camera_fl.py --checkpoint logs/cargo_camera_vit_fedavg_60rounds_seed42/checkpoint.pth --output logs/cargo_camera_vit_fedavg_60rounds_seed42/test.json
+```
+
+The output contains overall retrieval metrics and directional query-to-gallery camera-pair metrics. The batch size is 64 with 4 images per identity; each client needs at least 16 training identities and 64 images. `ROUNDS: 60`, `LOCAL_EPOCHS: 1` and seed 42 are defaults, not matched to the earlier two-client run's update count.
+
+### AG-ReID v2 camera-client ViT FedAvg
+
+AG-ReID v2 uses C0, C2 and C3 as camera clients. Its training loader removes identities present in query/gallery. The experiment uses 60 rounds, one local epoch per round and batch size 64; backbone aggregation is sample-weighted. The shared ViT backbone is evaluated on official query/gallery with same-camera positives excluded.
+
+```bash
+CUDA_VISIBLE_DEVICES=6 python tools/train_fl.py --config-file configs/Federated/agreidv2_camera_vit_fedavg_60rounds_seed42.yml
+CUDA_VISIBLE_DEVICES=6 python tools/eval_camera_fl.py --checkpoint logs/agreidv2_camera_vit_fedavg_60rounds_seed42/checkpoint.pth --output logs/agreidv2_camera_vit_fedavg_60rounds_seed42/test.json
+```
+
+### AG-ReID v2 camera-client ResNet-50 FedAvg
+
+The ResNet-50 experiment uses the existing camera split and retrieval metrics,
+with ImageNet-pretrained ResNet-50 and a 512-dimensional bottleneck. Each
+client retains its classifier; the encoder is aggregated by training-set size.
+This experiment uses cross-entropy only and does not use MEDA augmentation.
+Set `DATA_ROOT`, `PRETRAIN`, and `OUTPUT` in the training YAML before running.
+The output directory must not already exist.
+
+```bash
+python -u experiments/agreidv2_resnet50_fedavg_20261223/train_fedavg.py --config experiments/agreidv2_resnet50_fedavg_20261223/train.yml
+python -u tools/eval_resnet50_fedavg.py --config experiments/agreidv2_resnet50_fedavg_20261223/eval300.yml
+```
+
+The evaluation uses the same camera and view retrieval protocol as
+`tools/eval_camera_fl_fast.py`. Checkpoint paths are set in the evaluation YAML.
