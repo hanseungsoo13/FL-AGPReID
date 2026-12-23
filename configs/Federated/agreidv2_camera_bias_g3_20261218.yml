@@ -1,0 +1,18 @@
+DEVICE: cuda:0
+OUTPUT: logs/agreidv2_camera_bias_analysis_20261218
+BATCH_SIZE: 64
+SCORE_BATCH_SIZE: 32
+HISTOGRAM_BINS: 200
+CHECKPOINTS:
+- NAME: fedavg_round60
+  PATH: logs/agreidv2_camera_vit_fedavg_60rounds_seed42/round_60.pth
+  ROUND: 60
+- NAME: fedavg_round20
+  PATH: logs/agreidv2_camera_vit_fedavg_60rounds_seed42/round_20.pth
+  ROUND: 20
+- NAME: fedavg_round40
+  PATH: logs/agreidv2_camera_vit_fedavg_60rounds_seed42/round_40.pth
+  ROUND: 40
+- NAME: moon_round60
+  PATH: logs/agreidv2_camera_vit_moon_60rounds_seed42_20261218/round_60.pth
+  ROUND: 60

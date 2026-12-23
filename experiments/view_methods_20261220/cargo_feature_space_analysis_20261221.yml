@@ -1,0 +1,8 @@
+CASES:
+  - baseline20
+  - baseline40
+OUTPUT: logs/cargo_feature_space_analysis_20261221
+BATCH_SIZE: 64
+BOOTSTRAP_DRAWS: 2000
+SEED: 1234
+VIEW_PROBE_SEED: 42

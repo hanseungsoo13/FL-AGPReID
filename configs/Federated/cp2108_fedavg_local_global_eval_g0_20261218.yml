@@ -1,0 +1,29 @@
+DEVICE: cuda:0
+OUTPUT: logs/cp2108_camera_fedavg_local_global_eval_60_20261218
+BATCH_SIZE: 64
+SCORE_BATCH_SIZE: 32
+MODELS:
+- global
+- Cam1
+- Cam2
+- Cam3
+- Cam4
+- Cam5
+- Cam6
+- Cam7
+- Cam8
+- Cam9
+- Cam10
+- Cam11
+- Cam12
+- Cam13
+- Cam14
+- Cam15
+- Cam16
+- Cam17
+- Cam18
+- Cam19
+CHECKPOINTS:
+- NAME: fedavg_round60
+  PATH: /root/workplace/assignment/distributed_learning/Final_Project/camera_fedavg_analysis/cp2108_camera_vit_fedavg_60rounds_seed42_20261218_retry02/round_60.pth
+  ROUND: 60

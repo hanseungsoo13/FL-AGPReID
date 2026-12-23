@@ -1,0 +1,13 @@
+DEVICE: cuda:0
+OUTPUT: logs/cp2108_camera_methods_global_eval_60_20261219
+BATCH_SIZE: 64
+SCORE_BATCH_SIZE: 32
+MODELS:
+- global
+CHECKPOINTS:
+- NAME: prototype_round60
+  PATH: logs/cp2108_camera_vit_prototype_60rounds_seed42_20261218/round_60.pth
+  ROUND: 60
+- NAME: fedrcl_round60
+  PATH: logs/cp2108_camera_vit_fedrcl_60rounds_seed42_20261218/round_60.pth
+  ROUND: 60

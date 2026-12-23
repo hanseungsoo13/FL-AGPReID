@@ -16,9 +16,13 @@ from fastreid.solver import build_optimizer
 from fastreid.utils.events import EventStorage
 from fastreid.data.datasets.agreidv2 import split_train_ids
 from .aggregation import weighted_average, fedavg_weights
-from .data import load_data
+from .data import load_data, camera_clients
 from .fedsupwa import dps_mask, suppress_update, softmax_weights, batch_performance, update_statistics, mask_layer_means, dps_analysis
 from .rng import preserve_rng
+from .camera_objectives import moon_loss, prototype_loss, dual_prototype_loss, snapshot_view_teachers, relaxed_contrastive_loss
+from .view_sam import trajectory_direction, perturb_parameters, restore_parameters, make_oracle_loader, oracle_loss
+from torch.utils.data import DataLoader
+
 
 
 def make_cfg(s, num_classes, pretrain):
@@ -39,6 +43,8 @@ def make_cfg(s, num_classes, pretrain):
 
 def train(settings):
     s = settings
+    if not isinstance(s.get('CHECKPOINT_PERIOD', 1), int) or s.get('CHECKPOINT_PERIOD', 1) < 1:
+        raise ValueError('CHECKPOINT_PERIOD must be a positive integer')
     if not isinstance(s.get('ROUND_CHECKPOINT_PERIOD', 1), int) or s.get('ROUND_CHECKPOINT_PERIOD', 1) < 1:
         raise ValueError('ROUND_CHECKPOINT_PERIOD must be a positive integer')
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
@@ -48,7 +54,27 @@ def train(settings):
         raise FileNotFoundError('Pretrained VDT weights missing: {}'.format(s['PRETRAIN']))
     data, _, _ = load_data(s)
     data, val = split_train_ids(data, s['VAL_FRACTION'], s['SEED'], s.get('TOY_IDS'))
-    clients = {v: [x for x in data if x[3] == v] for v in ('Aerial', 'Ground')}
+    if s.get('CLIENT_SPLIT', 'view') == 'camera':
+        if s['DATASET'] not in ('cargo', 'agreidv2', 'cp2108') or s['METHOD'] not in ('fedavg', 'local'):
+            raise ValueError('Camera clients currently support CARGO, AG-ReID v2 and CP2108 FedAvg and local training')
+        clients = camera_clients(data, s['DATASET'])
+        if s.get('CAMERAS'):
+            missing = set(s['CAMERAS']) - set(clients)
+            if missing:
+                raise ValueError('Cameras with no training samples: {}'.format(sorted(missing)))
+            clients = {name: clients[name] for name in clients if name in s['CAMERAS']}
+        print('Camera clients: {}'.format({k: len(v) for k, v in clients.items()}), flush=True)
+    elif s.get('CLIENT_SPLIT', 'view') == 'view':
+        clients = {v: [x for x in data if x[3] == v] for v in ('Aerial', 'Ground')}
+    else:
+        raise ValueError('CLIENT_SPLIT must be view or camera')
+    sam_method = s.get('VIEW_SAM', 'none')
+    if sam_method not in ('none', 'fedsam', 'fedlesam', 'oracle'):
+        raise ValueError('Invalid VIEW_SAM')
+    if sam_method != 'none' and (s['METHOD'] != 'fedavg' or s.get('CLIENT_SPLIT') != 'view' or s.get('CAMERA_OBJECTIVE', 'baseline') != 'baseline'):
+        raise ValueError('VIEW_SAM requires baseline objective with view-client FedAvg')
+    if sam_method != 'none' and float(s.get('SAM_RHO', 0.0)) < 0:
+        raise ValueError('SAM_RHO must be nonnegative')
     batch, instances = s['BATCH_SIZE'], s['INSTANCES']
     if batch % instances or batch < 2 * instances:
         raise ValueError('BATCH_SIZE must be a multiple of INSTANCES and contain at least two IDs')
@@ -60,7 +86,7 @@ def train(settings):
     initial = None
     for name, items in clients.items():
         cfg = make_cfg(s, len({x[1] for x in items}), initial is None)
-        ds = CommDataset(items, build_transforms(cfg, is_train=True), relabel=True)
+        ds = CommDataset(items, build_transforms(cfg, is_train=True), relabel=True, image_format='RGB' if s['DATASET'] == 'cp2108' else None)
         model = build_model(cfg)
         if initial is None:
             initial = {k: v.detach().cpu().clone() for k, v in model.backbone.state_dict().items()}
@@ -71,6 +97,11 @@ def train(settings):
         loaders[name] = build_reid_train_loader(cfg, train_set=ds)
         sizes[name] = len(items)
         del model
+    objective = s.get('CAMERA_OBJECTIVE', 'baseline')
+    if objective not in ('baseline', 'moon', 'prototype', 'dual_prototype', 'fedrcl') or (objective != 'baseline' and (s['METHOD'] != 'fedavg' or s.get('CLIENT_SPLIT') != 'camera')):
+        raise ValueError('Camera objective requires camera FedAvg')
+    if objective == 'dual_prototype' and s.get('CLIENT_SPLIT') != 'view':
+        raise ValueError('Dual prototype requires view clients')
     is_supwa = s['METHOD'] == 'fedsupwa'
     if s['METHOD'] not in ('local', 'fedavg', 'fedsupwa'):
         raise ValueError('METHOD must be local, fedavg or fedsupwa')
@@ -87,14 +118,24 @@ def train(settings):
     parameter_keys = None
     global_backbone = initial
     start_round = 0
+    previous_global = None
     if s.get('RESUME_CHECKPOINT'):
         checkpoint = torch.load(s['RESUME_CHECKPOINT'], map_location='cpu')
         start_round = checkpoint['round']
         states = checkpoint['clients']
         global_backbone = checkpoint['global_backbone']
+        previous_global = checkpoint.get('sam_previous_global')
+        if sam_method == 'fedlesam' and start_round > 0 and previous_global is None:
+            raise ValueError('FedLESAM resume requires sam_previous_global in the checkpoint')
         print('Resuming from round {}'.format(start_round), flush=True)
     iterations = {name: iter(loader) for name, loader in loaders.items()}
+    oracle_iter = None
+    if sam_method == 'oracle':
+        oracle_iter = iter(make_oracle_loader(cfgs['Aerial'], data, int(s.get('ORACLE_IDENTITIES', 8)), int(s.get('ORACLE_IMAGES_PER_VIEW', 2)), s['DATASET']))
     for round_no in range(start_round, s['ROUNDS']):
+        round_start_global = global_backbone
+        round_teachers = snapshot_view_teachers(states, global_backbone, round_no) if objective == 'dual_prototype' else None
+        sam_trajectory = trajectory_direction(previous_global, global_backbone) if sam_method == 'fedlesam' and previous_global is not None else None
         backs = []
         raw_backs, scores, client_metrics = [], [], {}
         for name in clients:
@@ -105,7 +146,62 @@ def train(settings):
             if s['METHOD'] in ('fedavg', 'fedsupwa'): model.backbone.load_state_dict(global_backbone)
             if is_supwa and parameter_keys is None:
                 parameter_keys = {key for key, p in model.backbone.named_parameters() if p.is_floating_point()}
+            teacher = previous = prototypes = None
+            if objective == 'moon' and round_no > 0:
+                teacher = copy.deepcopy(model.backbone).eval()
+                previous = copy.deepcopy(model.backbone).eval()
+                previous.load_state_dict({k[len('backbone.'):]: v for k, v in states[name].items() if k.startswith('backbone.')})
+                for frozen in (teacher, previous):
+                    for parameter in frozen.parameters(): parameter.requires_grad_(False)
+            if objective == 'prototype':
+                model.eval()
+                prototype_ds = CommDataset(clients[name], build_transforms(cfg, is_train=False), relabel=True, image_format='RGB' if s['DATASET'] == 'cp2108' else None)
+                prototype_loader = DataLoader(prototype_ds, batch_size=batch, num_workers=s['WORKERS'], collate_fn=fast_batch_collator)
+                sums = torch.zeros((prototype_ds.num_classes, cfg.MODEL.BACKBONE.FEAT_DIM), device=s['DEVICE'])
+                counts = torch.zeros(prototype_ds.num_classes, device=s['DEVICE'])
+                with torch.no_grad():
+                    for proto_batch in prototype_loader:
+                        images = proto_batch['images'].to(s['DEVICE'])
+                        images = (images - model.pixel_mean) / model.pixel_std
+                        labels = proto_batch['targets'].to(s['DEVICE'])
+                        features = model.backbone(images).flatten(1).float()
+                        sums.index_add_(0, labels, features)
+                        counts.index_add_(0, labels, torch.ones_like(labels, dtype=torch.float))
+                if (counts == 0).any(): raise ValueError('Missing local prototype')
+                prototypes = sums / counts[:, None]
+                print('round={} client={} local_prototypes={}'.format(round_no + 1, name, len(prototypes)), flush=True)
+            if objective == 'dual_prototype':
+                model.eval()
+                prototype_ds = CommDataset(clients[name], build_transforms(cfg, is_train=False), relabel=True, image_format='RGB' if s['DATASET'] == 'cp2108' else None)
+                prototype_loader = DataLoader(prototype_ds, batch_size=batch, num_workers=s['WORKERS'], collate_fn=fast_batch_collator)
+                opposite = 'Ground' if name == 'Aerial' else 'Aerial'
+                prototypes = []
+                for teacher_name in (name, opposite):
+                    model.backbone.load_state_dict(round_teachers[teacher_name])
+                    sums = torch.zeros((prototype_ds.num_classes, cfg.MODEL.BACKBONE.FEAT_DIM), device=s['DEVICE'])
+                    counts = torch.zeros(prototype_ds.num_classes, device=s['DEVICE'])
+                    with torch.no_grad():
+                        for proto_batch in prototype_loader:
+                            images = proto_batch['images'].to(s['DEVICE'])
+                            images = (images - model.pixel_mean) / model.pixel_std
+                            labels = proto_batch['targets'].to(s['DEVICE'])
+                            features = model.backbone(images).flatten(1).float()
+                            sums.index_add_(0, labels, features)
+                            counts.index_add_(0, labels, torch.ones_like(labels, dtype=torch.float))
+                    if (counts == 0).any(): raise ValueError('Missing local prototype')
+                    prototypes.append(sums / counts[:, None])
+                model.backbone.load_state_dict(global_backbone)
+                print('round={} client={} dual_prototypes={} same_teacher={} opposite_teacher={}'.format(round_no + 1, name, prototype_ds.num_classes, name, opposite), flush=True)
             model.train()
+            client_trajectory = ({'backbone.' + k: v.to(model.device) for k, v in sam_trajectory.items()}
+                                 if sam_trajectory is not None else None)
+            captured = {}
+            handles = []
+            if objective in ('moon', 'prototype', 'dual_prototype'):
+                handles.append(model.backbone.register_forward_hook(lambda module, inputs, output: captured.__setitem__('final', output.flatten(1))))
+            if objective == 'fedrcl':
+                for index in s['RCL_BLOCKS']:
+                    handles.append(model.backbone.blocks[index - 1].register_forward_hook(lambda module, inputs, output, index=index: captured.__setitem__(index, output[:, 0])))
             optimizer, _ = build_optimizer(cfg, model, contiguous=False)
             scaler = torch.cuda.amp.GradScaler(enabled=s['AMP'] and s['DEVICE'].startswith('cuda'))
             steps = len(clients[name]) // batch
@@ -123,11 +219,51 @@ def train(settings):
                     for key in ('images', 'targets', 'camids'):
                         batch_data[key] = batch_data[key].to(s['DEVICE'])
                     optimizer.zero_grad()
+                    sam_params = {k: p for k, p in model.named_parameters() if p.requires_grad}
+                    saved_sam = {}
+                    if sam_method != 'none':
+                        direction = None
+                        if sam_method in ('fedsam', 'oracle'):
+                            # Restore buffers after the direction pass, so BN updates only on the actual local loss.
+                            buffers = {k: v.detach().clone() for k, v in model.named_buffers()}
+                            if sam_method == 'fedsam':
+                                first_batch = dict(batch_data)
+                                first_batch['images'] = batch_data['images'].clone()
+                                first_loss = sum(model(first_batch).values())
+                                target_params = sam_params
+                            else:
+                                first_loss = oracle_loss(model, next(oracle_iter))
+                                target_params = {k: v for k, v in sam_params.items() if k.startswith('backbone.')}
+                            gradients = torch.autograd.grad(first_loss, list(target_params.values()), allow_unused=True)
+                            direction = {k: g.detach() for (k, _), g in zip(target_params.items(), gradients) if g is not None}
+                            with torch.no_grad():
+                                for k, value in model.named_buffers(): value.copy_(buffers[k])
+                            del first_loss, gradients, buffers
+                        elif client_trajectory is not None:
+                            direction = client_trajectory
+                        if direction is not None:
+                            saved_sam = perturb_parameters(sam_params, direction, float(s.get('SAM_RHO', 0.05)))
                     with torch.cuda.amp.autocast(enabled=scaler.is_enabled()):
                         loss = sum(model(batch_data).values())
+                        extra = None
+                        if objective == 'moon' and teacher is not None:
+                            with torch.no_grad():
+                                positive = teacher(batch_data['images']).flatten(1)
+                                negative = previous(batch_data['images']).flatten(1)
+                            extra = moon_loss(captured['final'], positive, negative, s['OBJECTIVE_TEMPERATURE'])
+                        elif objective == 'prototype':
+                            extra = prototype_loss(captured['final'], batch_data['targets'], prototypes, s['OBJECTIVE_TEMPERATURE'])
+                        elif objective == 'dual_prototype':
+                            extra = dual_prototype_loss(captured['final'], batch_data['targets'], prototypes[0], prototypes[1], s['OBJECTIVE_TEMPERATURE'])
+                        elif objective == 'fedrcl':
+                            extra = torch.stack([relaxed_contrastive_loss(captured[index], batch_data['targets'], s['OBJECTIVE_TEMPERATURE'], s['RCL_THRESHOLD'], s['RCL_BETA']) for index in s['RCL_BLOCKS']]).mean()
+                        if extra is not None: loss = loss + s['OBJECTIVE_WEIGHT'] * extra
                     if not torch.isfinite(loss): raise RuntimeError('Non-finite loss')
-                    scaler.scale(loss).backward(); scaler.step(optimizer); scaler.update()
+                    scaler.scale(loss).backward()
+                    restore_parameters(sam_params, saved_sam)
+                    scaler.step(optimizer); scaler.update()
                     storage.step()
+            for handle in handles: handle.remove()
             local_backbone = {k: v.detach().cpu().clone() for k, v in model.backbone.state_dict().items()}
             if is_supwa:
                 raw_backs.append(local_backbone)
@@ -147,8 +283,8 @@ def train(settings):
                     model.backbone.load_state_dict(local_backbone)
             states[name] = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             backs.append(local_backbone)
-            print('round={} client={} loss={:.4f} updates={}'.format(round_no + 1, name, loss.item(), steps * s['LOCAL_EPOCHS']), flush=True)
-            del model, optimizer
+            print('round={} client={} loss={:.4f} objective={} updates={}'.format(round_no + 1, name, loss.item(), 'none' if extra is None else '{:.4f}'.format(extra.item()), steps * s['LOCAL_EPOCHS']), flush=True)
+            del model, optimizer, teacher, previous, prototypes
         if s['METHOD'] in ('fedavg', 'fedsupwa'):
             if is_supwa:
                 weights = softmax_weights(scores) if dwa_enabled else [sizes[n] / sum(sizes.values()) for n in clients]
@@ -169,10 +305,13 @@ def train(settings):
                 print('FedSupWA round={} weights={} scores={}'.format(round_no + 1, weights, scores), flush=True)
             else:
                 global_backbone = weighted_average(backs, fedavg_weights([sizes[n] for n in clients], aggregation_weighting))
-        torch.save({'settings': s, 'round': round_no + 1, 'global_backbone': global_backbone if s['METHOD'] in ('fedavg', 'fedsupwa') else None, 'clients': states, 'global_clients': None, 'sizes': sizes, 'train_ids': sorted({x[1] for x in data}), 'val_ids': sorted({x[1] for x in val})}, str(output / 'checkpoint.pth'))
-        period = s.get('ROUND_CHECKPOINT_PERIOD', 1)
-        if s.get('SAVE_ROUND_CHECKPOINTS', False) and (round_no + 1) % period == 0:
-            shutil.copyfile(str(output / 'checkpoint.pth'), str(output / ('round_%02d.pth' % (round_no + 1))))
+        if sam_method == 'fedlesam': previous_global = round_start_global
+        save_period = s.get('CHECKPOINT_PERIOD', 1)
+        if (round_no + 1) % save_period == 0 or round_no + 1 == s['ROUNDS']:
+            torch.save({'settings': s, 'round': round_no + 1, 'global_backbone': global_backbone if s['METHOD'] in ('fedavg', 'fedsupwa') else None, 'clients': states, 'global_clients': None, 'sizes': sizes, 'train_ids': sorted({x[1] for x in data}), 'val_ids': sorted({x[1] for x in val}), 'sam_previous_global': previous_global if sam_method == 'fedlesam' else None}, str(output / 'checkpoint.pth'))
+            period = s.get('ROUND_CHECKPOINT_PERIOD', 1)
+            if s.get('SAVE_ROUND_CHECKPOINTS', False) and (round_no + 1) % period == 0:
+                shutil.copyfile(str(output / 'checkpoint.pth'), str(output / ('round_%02d.pth' % (round_no + 1))))
 
 
 def validation_cross_view(s, cfgs, states, backbone, val):

@@ -12,10 +12,11 @@ from .data_utils import read_image
 class CommDataset(Dataset):
     """Image Person ReID Dataset"""
 
-    def __init__(self, img_items, transform=None, relabel=True):
+    def __init__(self, img_items, transform=None, relabel=True, image_format=None):
         self.img_items = img_items
         self.transform = transform
         self.relabel = relabel
+        self.image_format = image_format
 
         pid_set = set()
         cam_set = set()
@@ -38,7 +39,7 @@ class CommDataset(Dataset):
         pid = img_item[1]
         camid = img_item[2]
         viewid = img_item[3]
-        img = read_image(img_path)
+        img = read_image(img_path, format=self.image_format)
         if self.transform is not None: img = self.transform(img)
         if self.relabel:
             pid = self.pid_dict[pid]

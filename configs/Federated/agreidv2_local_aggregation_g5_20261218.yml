@@ -1,0 +1,17 @@
+DEVICE: cuda:0
+OUTPUT: logs/agreidv2_local_aggregation_eval_20261218
+BATCH_SIZE: 64
+SCORE_BATCH_SIZE: 32
+CHECKPOINTS:
+- NAME: moon_round60
+  PATH: logs/agreidv2_camera_vit_moon_60rounds_seed42_20261218/round_60.pth
+  ROUND: 60
+- NAME: fedrcl_round60
+  PATH: logs/agreidv2_camera_vit_fedrcl_60rounds_seed42_20261218/round_60.pth
+  ROUND: 60
+- NAME: moon_round20
+  PATH: logs/agreidv2_camera_vit_moon_60rounds_seed42_20261218/round_20.pth
+  ROUND: 20
+- NAME: fedrcl_round20
+  PATH: logs/agreidv2_camera_vit_fedrcl_60rounds_seed42_20261218/round_20.pth
+  ROUND: 20

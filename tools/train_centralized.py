@@ -5,6 +5,8 @@ import json
 import math
 import os
 import random
+import shutil
+from collections import Counter
 import sys
 from pathlib import Path
 
@@ -23,6 +25,18 @@ from fastreid.solver import build_optimizer
 from fastreid.utils.events import EventStorage
 
 
+def training_steps(data, settings):
+    batch = settings['BATCH_SIZE']
+    if settings.get('MATCH_CAMERA_UPDATES', False):
+        counts = Counter(item[2] for item in data)
+        return sum(count // batch for count in counts.values())
+    sizes = {v: sum(x[3] == v for x in data) for v in ('Aerial', 'Ground')}
+    steps = len(data) // batch
+    if steps != sum(n // batch for n in sizes.values()):
+        raise ValueError('Centralized and combined FL update counts differ; choose an explicit matching budget')
+    return steps
+
+
 def train(s):
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
     output = Path(s['OUTPUT'])
@@ -36,9 +50,7 @@ def train(s):
     batch, instances = s['BATCH_SIZE'], s['INSTANCES']
     if batch % instances or batch < 2 * instances or len({x[1] for x in data}) < batch // instances:
         raise ValueError('Invalid batch size, instances, or number of training IDs')
-    steps = len(data) // batch
-    if steps != sum(n // batch for n in sizes.values()):
-        raise ValueError('Centralized and combined FL update counts differ; choose an explicit matching budget')
+    steps = training_steps(data, s)
     cfg = make_cfg(s, len({x[1] for x in data}), True)
     if not cfg.MODEL.BACKBONE.INNER_SUB or cfg.MODEL.LOSSES.CE.VIEW_ID or cfg.MODEL.LOSSES.CE.VIEW_OREG:
         raise ValueError('Expected VDT view token enabled and view losses disabled')
@@ -55,8 +67,8 @@ def train(s):
     output.mkdir(parents=True)
     total = s['ROUNDS'] * s['LOCAL_EPOCHS'] * steps
     warmup = max(1, int(total * s['WARMUP_FRACTION']))
-    print('Centralized VDT: samples={} IDs={} client_sizes={} updates_per_round={} total_updates={}'.format(len(data), len({x[1] for x in data}), sizes, steps * s['LOCAL_EPOCHS'], total), flush=True)
-    print('View token enabled; view ID and orthogonality losses disabled.', flush=True)
+    print('Centralized training: samples={} IDs={} client_sizes={} updates_per_round={} total_updates={}'.format(len(data), len({x[1] for x in data}), sizes, steps * s['LOCAL_EPOCHS'], total), flush=True)
+    print('View ID and orthogonality losses disabled.', flush=True)
     iteration = iter(loader)
     for round_no in range(start_round, s['ROUNDS']):
         optimizer, _ = build_optimizer(cfg, model, contiguous=False)
@@ -82,6 +94,8 @@ def train(s):
                       'clients': {'Aerial': state, 'Ground': state}, 'sizes': sizes,
                       'train_ids': sorted({x[1] for x in data}), 'val_ids': sorted({x[1] for x in val})}
         torch.save(checkpoint, str(output / 'checkpoint.pth'))
+        if s.get('SAVE_ROUND_CHECKPOINTS', False) and (round_no + 1) % s.get('ROUND_CHECKPOINT_PERIOD', 1) == 0:
+            shutil.copyfile(str(output / 'checkpoint.pth'), str(output / ('round_%02d.pth' % (round_no + 1))))
         with (output / 'round_metrics.jsonl').open('a') as f:
             f.write(json.dumps({'round': round_no + 1, 'loss': loss.item(), 'updates': steps * s['LOCAL_EPOCHS']}) + '\n')
         print('round={} loss={:.4f} updates={}'.format(round_no + 1, loss.item(), steps * s['LOCAL_EPOCHS']), flush=True)

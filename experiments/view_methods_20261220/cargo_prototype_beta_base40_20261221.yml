@@ -1,0 +1,12 @@
+BASE_CHECKPOINT: experiments/view_methods_20261220/cargo_prototype_60rounds_20261220_output/round_40.pth
+UPDATE_CHECKPOINT: logs/cargo_beta_analysis_20261221/prototype_round41/round_41.pth
+DEVICE: cuda:0
+BATCH_SIZE: 64
+SCORE_BATCH_SIZE: 32
+BETAS:
+- 0
+- 0.5
+- 1
+- 1.5
+- 2
+OUTPUT: logs/cargo_beta_analysis_20261221/prototype_base40

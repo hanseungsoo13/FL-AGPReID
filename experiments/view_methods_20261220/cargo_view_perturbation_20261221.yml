@@ -1,0 +1,13 @@
+CASES:
+  - NAME: baseline_round21
+    BASE_CHECKPOINT: experiments/view_methods_20261220/cargo_baseline_60rounds_20261220_output/round_20.pth
+    UPDATE_CHECKPOINT: logs/cargo_update_analysis_20261221/baseline_round21/round_21.pth
+  - NAME: baseline_round41
+    BASE_CHECKPOINT: experiments/view_methods_20261220/cargo_baseline_60rounds_20261220_output/round_40.pth
+    UPDATE_CHECKPOINT: logs/cargo_beta_analysis_20261221/baseline_round41/round_41.pth
+OUTPUT: logs/cargo_view_perturbation_20261221
+RADII: [0.05, 0.5]
+SAM_BATCHES_PER_VIEW: 4
+BATCH_SIZE: 64
+WORKERS: 4
+SEED: 42
