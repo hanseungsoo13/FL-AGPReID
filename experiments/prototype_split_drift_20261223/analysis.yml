@@ -1,0 +1,15 @@
+DATASET: cargo
+DATA_ROOT: ~/dataset/ReID/CARGO
+DEVICE: cuda:0
+WORKERS: 4
+BATCH_SIZE: 64
+BOOTSTRAP_DRAWS: 1000
+SEED: 42
+OUTPUT: experiments/prototype_split_drift_20261223/results_round21
+METHODS:
+  prototype:
+    START_CHECKPOINT: experiments/view_methods_20261220/cargo_prototype_60rounds_20261220_output/round_20.pth
+    LOCAL_CHECKPOINT: logs/cargo_update_analysis_20261221/prototype_round21/round_21.pth
+  early_prototype:
+    START_CHECKPOINT: experiments/early_consistency_20261222/cargo_early_prototype_60rounds_seed42_output/round_20.pth
+    LOCAL_CHECKPOINT: experiments/prototype_split_drift_20261223/early_prototype_round21/round_21.pth

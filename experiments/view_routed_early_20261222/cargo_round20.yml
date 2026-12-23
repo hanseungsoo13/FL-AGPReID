@@ -1,0 +1,8 @@
+CHECKPOINT: experiments/view_methods_20261220/cargo_baseline_60rounds_20261220_output/round_20.pth
+OUTPUT: experiments/view_routed_early_20261222/cargo_round20_results
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
+LOCAL_BLOCKS: [1, 2, 3, 4, 5, 6]
+BOOTSTRAP_DRAWS: 2000
+BOOTSTRAP_SEED: 42

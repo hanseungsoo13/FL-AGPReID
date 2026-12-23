@@ -1,0 +1,12 @@
+DATASET: cargo
+DATA_ROOT: ~/dataset/ReID/CARGO
+DEVICE: cuda:0
+WORKERS: 4
+BATCH_SIZE: 64
+START_ROUND: 40
+BOOTSTRAP_DRAWS: 1000
+SEED: 42
+OUTPUT: experiments/round_consistency_20261223/evaluation_start40
+CHECKPOINTS:
+  prototype: experiments/round_consistency_20261223/start40_prototype/round_41.pth
+  early: experiments/round_consistency_20261223/start40_early/round_41.pth

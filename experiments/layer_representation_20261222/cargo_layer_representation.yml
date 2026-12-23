@@ -1,0 +1,11 @@
+DATASET: cargo
+DATA_ROOT: ~/dataset/ReID/CARGO
+FEDAVG_CHECKPOINT: experiments/view_methods_20261220/cargo_baseline_60rounds_20261220_output/round_20.pth
+CENTRAL_CHECKPOINT: experiments/view_control_20261220/central_cargo_output/round_20.pth
+OUTPUT: experiments/layer_representation_20261222/cargo_round20_results
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
+PROBE_SEED: 42
+PROBE_TRAIN_FRACTION: 0.7
+PROBE_MAX_ITER: 500

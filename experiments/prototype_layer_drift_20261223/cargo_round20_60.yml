@@ -1,0 +1,12 @@
+DATASET: cargo
+DATA_ROOT: ~/dataset/ReID/CARGO
+OUTPUT: experiments/prototype_layer_drift_20261223/cargo_results
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
+ROUNDS: [20, 60]
+METHODS:
+  prototype: experiments/view_methods_20261220/cargo_prototype_60rounds_20261220_output
+  early_prototype: experiments/early_consistency_20261222/cargo_early_prototype_60rounds_seed42_output
+BOOTSTRAP_DRAWS: 2000
+SEED: 42
