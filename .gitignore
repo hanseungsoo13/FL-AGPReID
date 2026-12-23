@@ -11,6 +11,34 @@ __pycache__/
 *.pt
 *.ckpt
 
+# Generated files under experiment directories; retain source and input YAMLs.
+/experiments/**/output/
+/experiments/**/*_output/
+/experiments/**/*_eval/
+/experiments/**/*_evaluation/
+/experiments/**/*_results/
+/experiments/**/results_round*/
+/experiments/**/evaluation_start*/
+/experiments/**/*.json
+/experiments/**/*.jsonl
+/experiments/**/*.log
+/experiments/**/*.npz
+/experiments/**/*.npy
+/experiments/**/*.csv
+/experiments/**/*.status
+/experiments/**/status.txt
+/experiments/**/*_status.txt
+/experiments/**/*.tmp
+
+# Local dataset files; keep the repository's dataset documentation.
+/datasets/*
+!/datasets/README.md
+
 # Local environments
 .venv/
 venv/
+
+# Local environment variables
+.env
+.env.*
+!.env.example
