@@ -1,5 +1,5 @@
 DATASET: cargo
-DATA_ROOT: ~/dataset/ReID/CARGO
+DATA_ROOT: ~/dataset/AGReID/CARGO
 PRETRAIN: ~/.cache/torch/hub/checkpoints/resnet50-0676ba61.pth
 OUTPUT: logs/cargo_resnet50_view_centralized_300_seed42
 DEVICE: cuda:0
