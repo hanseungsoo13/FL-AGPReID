@@ -44,8 +44,9 @@ for historical configurations.
   prototype requires view clients. FedSupWA, local training, partial aggregation,
   conflict aggregation, SAM variants, and historical perturbation experiments
   retain their existing restrictions. The CLI rejects unsupported combinations.
-* The torchvision backend supports camera/view splits, FedAvg and MEDA, and CE
-  with optional legacy triplet loss and identity sampling. MEDA is the existing
+* The torchvision backend supports centralized training, camera/view splits, FedAvg and MEDA,
+  plus MOON, local prototype and stage-based FedRCL variants with CE and legacy
+  triplet loss and identity sampling. See the [eight experiment settings](../configs/Federated/resnet50_methods/README.md). MEDA is the existing
   local adapter's implementation, including its warmup and covariance weighting;
   it is not a claim of an independently verified official reproduction.
 * These profiles are not a promise that every dataset, backbone, objective and

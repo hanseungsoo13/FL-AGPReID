@@ -38,11 +38,15 @@ def resnet_manifest(settings):
             'optimizer': 'SGD(momentum=0.9, weight_decay=0.0005, nesterov=True)',
             'base_learning_rate': settings.get('LR'),
             'backbone_learning_rate': settings['LR'] * .1,
-            'client_split': settings.get('CLIENT_GROUPING', 'camera'),
+            'client_split': 'centralized' if method == 'centralized' else settings.get('CLIENT_GROUPING', 'camera'),
+            'objective': settings.get('OBJECTIVE', 'baseline'),
+            'objective_weight': settings.get('OBJECTIVE_WEIGHT'),
+            'objective_temperature': settings.get('OBJECTIVE_TEMPERATURE'),
+            'rcl_layers': settings.get('RCL_LAYERS'),
             'batch_size': settings.get('BATCH_SIZE'),
             'instances': settings.get('NUM_INSTANCES') if triplet else None,
             'local_epochs': settings.get('LOCAL_EPOCHS'),
-            'aggregation': 'sample_then_covariance' if method == 'meda' else 'sample',
+            'aggregation': 'none' if method == 'centralized' else ('sample_then_covariance' if method == 'meda' else 'sample'),
             'warmup_rounds': settings.get('WARMUP_ROUNDS') if method == 'meda' else None,
             'shared_parameters': 'backbone and 512-dimensional bottleneck',
-            'local_classifier': True}
+            'local_classifier': method != 'centralized'}

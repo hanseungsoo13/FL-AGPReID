@@ -19,12 +19,13 @@ def validate_legacy_settings(settings):
         'SAVE_EVERY', 'SAVE_AFTER', 'MAX_BATCHES', 'CLIENT_GROUPING',
         'TRIPLET_WEIGHT', 'TRIPLET_MARGIN', 'NUM_INSTANCES', 'METHOD', 'BACKEND',
         'AGGREGATION_WEIGHTING', 'VIEW_SAM', 'WARMUP_ROUNDS', 'AUGMENTATION_SCALE', 'RESUME_CHECKPOINT',
+        'OBJECTIVE', 'OBJECTIVE_WEIGHT', 'OBJECTIVE_TEMPERATURE', 'RCL_LAYERS', 'RCL_THRESHOLD', 'RCL_BETA',
     }
     unknown = set(settings) - supported
     if unknown:
         raise ValueError('Unsupported ResNet FedAvg settings: {}'.format(sorted(unknown)))
     method = settings.get('METHOD', 'fedavg')
-    if method not in ('fedavg', 'meda'):
+    if method not in ('fedavg', 'meda', 'centralized'):
         raise ValueError('Unsupported METHOD: {}'.format(method))
     if method == 'meda':
         warmup = settings.get('WARMUP_ROUNDS')
@@ -34,6 +35,28 @@ def validate_legacy_settings(settings):
             raise ValueError('MEDA uses covariance weighting after warmup')
     elif 'WARMUP_ROUNDS' in settings or 'AUGMENTATION_SCALE' in settings:
         raise ValueError('MEDA settings require METHOD: meda')
+    objective = settings.get('OBJECTIVE', 'baseline')
+    if objective not in ('baseline', 'moon', 'prototype', 'fedrcl'):
+        raise ValueError('Unsupported OBJECTIVE')
+    if objective != 'baseline':
+        if method != 'fedavg':
+            raise ValueError('Federated objectives require METHOD: fedavg')
+        weight, temperature = settings.get('OBJECTIVE_WEIGHT'), settings.get('OBJECTIVE_TEMPERATURE')
+        if not isinstance(weight, (int, float)) or not math.isfinite(weight) or weight < 0 or not isinstance(temperature, (int, float)) or not math.isfinite(temperature) or temperature <= 0:
+            raise ValueError('Objective requires nonnegative weight and positive temperature')
+    elif any(k in settings for k in ('OBJECTIVE_WEIGHT', 'OBJECTIVE_TEMPERATURE')):
+        raise ValueError('Objective parameters require a federated objective')
+    rcl_keys = ('RCL_LAYERS', 'RCL_THRESHOLD', 'RCL_BETA')
+    if objective == 'fedrcl':
+        layers = settings.get('RCL_LAYERS')
+        if not isinstance(layers, list) or not layers or len(set(layers)) != len(layers) or any(not isinstance(x, int) or x not in (1, 2, 3, 4) for x in layers):
+            raise ValueError('RCL_LAYERS must contain distinct ResNet stages 1–4')
+        if any(not isinstance(settings.get(k), (int, float)) or not math.isfinite(settings[k]) for k in ('RCL_THRESHOLD', 'RCL_BETA')):
+            raise ValueError('FedRCL requires finite threshold and beta')
+        if settings.get('TRIPLET_WEIGHT', 0) <= 0:
+            raise ValueError('FedRCL requires identity sampling and triplet loss')
+    elif any(k in settings for k in rcl_keys):
+        raise ValueError('RCL settings require OBJECTIVE: fedrcl')
     for key, expected in (('BACKEND', 'torchvision_resnet50'), ('AGGREGATION_WEIGHTING', 'samples'),
                           ('VIEW_SAM', 'none')):
         if settings.get(key, expected) != expected:
