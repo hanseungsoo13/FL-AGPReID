@@ -10,17 +10,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import torch
 import yaml
 from fastreid.federated.data import load_data
+from fastreid.federated.update_decomposition import split_update, layer_name
 from fastreid.federated.training import make_cfg
 from fastreid.modeling import build_model
 from tools.eval_camera_fl import extract
 from tools.eval_camera_fl_fast import compute
 
 
-def split_update(a, b, wa, wb):
-    same = ((a > 0) & (b > 0)) | ((a < 0) & (b < 0))
-    conflict = ((a > 0) & (b < 0)) | ((a < 0) & (b > 0))
-    u = a * wa + b * wb
-    return torch.where(same, u, torch.zeros_like(u)), torch.where(conflict, u, torch.zeros_like(u)), torch.where(~(same | conflict), u, torch.zeros_like(u))
 
 
 def rescale(x, target):
@@ -31,9 +27,6 @@ def rescale(x, target):
     return x * (target / n)
 
 
-def layer_name(key):
-    bits = key.split('.')
-    return '.'.join(bits[:2]) if bits[0] == 'blocks' else bits[0]
 
 
 def main():

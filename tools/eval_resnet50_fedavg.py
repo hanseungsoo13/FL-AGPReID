@@ -13,14 +13,15 @@ import yaml
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
 from fastreid.federated.resnet50_fedavg import Encoder, Images, load_splits
-from tools.eval_camera_fl_fast import compute
+from fastreid.federated.checkpoints import load_checkpoint
+from fastreid.federated.data import camera_view
+from fastreid.federated.evaluation import compute
 
 
 def with_views(records, dataset='agreidv2'):
-    if dataset not in ('agreidv2', 'cargo'):
+    if dataset not in ('agreidv2', 'cargo', 'cp2108'):
         raise ValueError('Unsupported dataset: {}'.format(dataset))
-    return [(path, pid, cam, 'Aerial' if (cam == 0 if dataset == 'agreidv2' else cam < 5) else 'Ground')
-            for path, pid, cam in records]
+    return [(path, pid, cam, camera_view(cam, dataset)) for path, pid, cam in records]
 
 
 def extract(model, records, device, batch_size, workers):
@@ -38,16 +39,12 @@ def extract(model, records, device, batch_size, workers):
     return torch.cat(vectors).numpy()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--config', required=True)
-    args = parser.parse_args()
-    with open(args.config) as f:
-        cfg = yaml.safe_load(f)
+def evaluate(cfg, checkpoint=None):
     output = Path(cfg['OUTPUT']).expanduser()
     if output.exists():
         raise FileExistsError(str(output))
-    checkpoint = torch.load(Path(cfg['CHECKPOINT']).expanduser(), map_location='cpu')
+    if checkpoint is None:
+        _, checkpoint = load_checkpoint(Path(cfg['CHECKPOINT']).expanduser(), expected='resnet')
     root = Path(checkpoint['config']['DATA_ROOT']).expanduser()
     dataset = checkpoint['config'].get('DATASET', 'agreidv2')
     _, query, gallery = load_splits(root, dataset)
@@ -69,6 +66,16 @@ def main():
         json.dump(result, f, indent=2, allow_nan=False)
     print(json.dumps(result['overall'], indent=2), flush=True)
     print('Saved {}'.format(output), flush=True)
+
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', required=True)
+    args = parser.parse_args()
+    with open(args.config) as f:
+        cfg = yaml.safe_load(f)
+    evaluate(cfg)
 
 if __name__ == '__main__':
     main()

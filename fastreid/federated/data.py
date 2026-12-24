@@ -79,3 +79,30 @@ def camera_clients(items, dataset='cargo'):
     if not groups:
         raise ValueError('No camera training samples')
     return {camera_label(camera, dataset): groups[camera] for camera in sorted(groups)}
+
+
+def split_clients(items, dataset, client_split):
+    """Partition samples while preserving the existing camera/view ordering."""
+    if client_split == 'camera':
+        return camera_clients(items, dataset)
+    if client_split == 'view':
+        return {view: [item for item in items if item[3] == view]
+                for view in ('Aerial', 'Ground')}
+    raise ValueError('CLIENT_SPLIT must be view or camera')
+
+
+def camera_view(camera, dataset):
+    """Return the existing dataset view label from its internal camera ID."""
+    if dataset == 'agreidv2':
+        if camera not in (0, 2, 3):
+            raise ValueError('Unknown AG-ReID camera: {}'.format(camera))
+        return 'Aerial' if camera == 0 else 'Ground'
+    if dataset == 'cargo':
+        if not 0 <= camera < 13:
+            raise ValueError('Unknown CARGO camera: {}'.format(camera))
+        return 'Aerial' if camera < 5 else 'Ground'
+    if dataset == 'cp2108':
+        if not 0 <= camera < 39:
+            raise ValueError('Unknown CP2108 camera: {}'.format(camera))
+        return 'Ground' if camera < 22 else 'Aerial'
+    raise ValueError('Unsupported dataset: {}'.format(dataset))

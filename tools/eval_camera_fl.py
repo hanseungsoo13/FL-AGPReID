@@ -13,6 +13,7 @@ from torch.utils.data import DataLoader
 from fastreid.data.common import CommDataset
 from fastreid.data.build import fast_batch_collator
 from fastreid.data.transforms import build_transforms
+from fastreid.federated.checkpoints import load_checkpoint
 from fastreid.federated.data import load_data, camera_label
 from fastreid.federated.evaluation import retrieval_metrics
 from fastreid.federated.training import make_cfg
@@ -50,7 +51,7 @@ def main():
     parser.add_argument('--output', required=True)
     parser.add_argument('--batch-size', type=int, default=64)
     args = parser.parse_args()
-    checkpoint = torch.load(args.checkpoint, map_location='cpu')
+    _, checkpoint = load_checkpoint(args.checkpoint, expected='fastreid')
     settings = checkpoint['settings']
     if settings.get('CLIENT_SPLIT', 'view') not in ('camera', 'view') or checkpoint['global_backbone'] is None:
         raise ValueError('Expected a camera-client FedAvg global checkpoint')

@@ -133,3 +133,7 @@ python -u tools/eval_resnet50_fedavg.py --config experiments/agreidv2_resnet50_f
 
 The evaluation uses the same camera and view retrieval protocol as
 `tools/eval_camera_fl_fast.py`. Checkpoint paths are set in the evaluation YAML.
+
+## Federated training and evaluation
+
+See [Federated training and evaluation](docs/federated_training.md) for the shared CLI, supported configurations, and checkpoint compatibility.

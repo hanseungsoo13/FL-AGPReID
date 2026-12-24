@@ -1,5 +1,6 @@
 """ResNet-50 experiment components, compatible with existing checkpoints."""
 from pathlib import Path
+import math
 import torch
 from PIL import Image
 from torch import nn
@@ -7,13 +8,56 @@ from torch.utils.data import Dataset
 from torchvision import models, transforms
 
 from fastreid.federated.data import load_data
+from fastreid.federated.aggregation import weighted_average_first_buffer as weighted_state
+
+
+# Reject settings that this legacy-compatible ResNet profile cannot honor.
+def validate_legacy_settings(settings):
+    supported = {
+        'DATASET', 'DATA_ROOT', 'PRETRAIN', 'OUTPUT', 'DEVICE', 'SEED',
+        'ROUNDS', 'LOCAL_EPOCHS', 'BATCH_SIZE', 'WORKERS', 'LR',
+        'SAVE_EVERY', 'SAVE_AFTER', 'MAX_BATCHES', 'CLIENT_GROUPING',
+        'TRIPLET_WEIGHT', 'TRIPLET_MARGIN', 'NUM_INSTANCES', 'METHOD', 'BACKEND',
+        'AGGREGATION_WEIGHTING', 'VIEW_SAM', 'WARMUP_ROUNDS', 'AUGMENTATION_SCALE', 'RESUME_CHECKPOINT',
+    }
+    unknown = set(settings) - supported
+    if unknown:
+        raise ValueError('Unsupported ResNet FedAvg settings: {}'.format(sorted(unknown)))
+    method = settings.get('METHOD', 'fedavg')
+    if method not in ('fedavg', 'meda'):
+        raise ValueError('Unsupported METHOD: {}'.format(method))
+    if method == 'meda':
+        warmup = settings.get('WARMUP_ROUNDS')
+        if not isinstance(warmup, int) or warmup < 1 or warmup > settings.get('ROUNDS', 0) or settings.get('BATCH_SIZE', 0) < 2:
+            raise ValueError('MEDA requires valid WARMUP_ROUNDS and a batch size of at least 2')
+        if 'AGGREGATION_WEIGHTING' in settings:
+            raise ValueError('MEDA uses covariance weighting after warmup')
+    elif 'WARMUP_ROUNDS' in settings or 'AUGMENTATION_SCALE' in settings:
+        raise ValueError('MEDA settings require METHOD: meda')
+    for key, expected in (('BACKEND', 'torchvision_resnet50'), ('AGGREGATION_WEIGHTING', 'samples'),
+                          ('VIEW_SAM', 'none')):
+        if settings.get(key, expected) != expected:
+            raise ValueError('{} is unsupported by the ResNet training profile'.format(key))
+    if settings.get('CLIENT_GROUPING', 'camera') not in ('camera', 'view'):
+        raise ValueError('CLIENT_GROUPING must be camera or view')
+    for key, minimum in (('ROUNDS', 1), ('LOCAL_EPOCHS', 1), ('BATCH_SIZE', 1),
+                         ('SAVE_EVERY', 1), ('SAVE_AFTER', 0), ('WORKERS', 0)):
+        if key in settings and (not isinstance(settings[key], int) or settings[key] < minimum):
+            raise ValueError('{} must be an integer >= {}'.format(key, minimum))
+    weight = settings.get('TRIPLET_WEIGHT', 0)
+    if not isinstance(weight, (int, float)) or not math.isfinite(weight) or weight < 0:
+        raise ValueError('TRIPLET_WEIGHT must be nonnegative')
+    if weight > 0:
+        margin, instances, batch = settings.get('TRIPLET_MARGIN'), settings.get('NUM_INSTANCES'), settings.get('BATCH_SIZE')
+        if not isinstance(margin, (int, float)) or not math.isfinite(margin) or margin < 0 or not isinstance(instances, int) or not isinstance(batch, int) or instances < 2 or batch % instances or batch // instances < 2:
+            raise ValueError('TRIPLET_WEIGHT requires a valid TRIPLET_MARGIN and NUM_INSTANCES')
+    elif 'NUM_INSTANCES' in settings or 'TRIPLET_MARGIN' in settings:
+        raise ValueError('Triplet settings require positive TRIPLET_WEIGHT')
 
 
 def load_splits(root, dataset='agreidv2', client_grouping='camera'):
     if client_grouping not in ('camera', 'view'):
         raise ValueError('Unsupported client grouping: {}'.format(client_grouping))
-    if client_grouping == 'view' and dataset != 'agreidv2':
-        raise ValueError('View grouping is supported only for AGReIDv2')
     train, query, gallery = load_data({'DATA_ROOT': str(root), 'DATASET': dataset})
     groups = {}
     for path, pid, camera, view in train:
@@ -29,19 +73,6 @@ def should_save_checkpoint(round_number, cfg):
         raise ValueError('SAVE_EVERY must be positive and SAVE_AFTER non-negative')
     return round_number > after and (round_number % every == 0 or round_number == cfg['ROUNDS'])
 
-
-def weighted_state(states, weights):
-    total = sum(weights)
-    if total <= 0:
-        raise ValueError('Aggregation weights must sum to a positive value')
-    result = {}
-    for key in states[0]:
-        values = [s[key] for s in states]
-        if values[0].is_floating_point():
-            result[key] = sum(v * (w / total) for v, w in zip(values, weights))
-        else:
-            result[key] = values[0].clone()
-    return result
 
 
 class Images(Dataset):

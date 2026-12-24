@@ -28,3 +28,17 @@ def fedavg_weights(sizes, weighting='samples'):
     if weighting == 'equal':
         return [1.0] * len(sizes)
     raise ValueError('AGGREGATION_WEIGHTING must be samples or equal')
+
+
+def weighted_average_first_buffer(states, weights):
+    total = sum(weights)
+    if total <= 0:
+        raise ValueError('Aggregation weights must sum to a positive value')
+    result = {}
+    for key in states[0]:
+        values = [s[key] for s in states]
+        if values[0].is_floating_point():
+            result[key] = sum(v * (w / total) for v, w in zip(values, weights))
+        else:
+            result[key] = values[0].clone()
+    return result

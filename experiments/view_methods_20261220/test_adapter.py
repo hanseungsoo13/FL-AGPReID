@@ -1,14 +1,16 @@
-import unittest
-from view_trainer import adapt_source
+"""The legacy command delegates to the shared trainer without rewriting source."""
+import sys
+import yaml
+import fastreid.federated.training as trainer
+from view_trainer import main
 
-class ViewTrainerTest(unittest.TestCase):
-    def test_allow_view_without_changing_schedule(self):
-        source = "if s['METHOD'] != 'fedavg' or s.get('CLIENT_SPLIT') != 'camera':\n    pass\nfor round_no in range(start_round, s['ROUNDS']):\n    pass\n"
-        result = adapt_source(source)
-        self.assertIn("s.get('CLIENT_SPLIT') not in ('camera', 'view')", result)
-        self.assertIn("min(s['ROUNDS'], s['STOP_ROUND'])", result)
-        self.assertNotIn("s['ROUNDS'] =", result)
-    def test_reject_unexpected_source(self):
-        with self.assertRaises(ValueError): adapt_source('pass')
 
-if __name__ == '__main__': unittest.main()
+def test_view_entry_uses_shared_trainer(tmp_path, monkeypatch):
+    path = tmp_path / 'config.yml'
+    settings = {'CLIENT_SPLIT': 'view', 'ROUNDS': 2, 'STOP_ROUND': 1}
+    path.write_text(yaml.safe_dump(settings))
+    called = []
+    monkeypatch.setattr(trainer, 'train', lambda received: called.append(received))
+    monkeypatch.setattr(sys, 'argv', ['view_trainer.py', '--config', str(path)])
+    main()
+    assert called == [settings]

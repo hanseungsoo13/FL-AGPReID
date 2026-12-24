@@ -54,7 +54,7 @@ def train(s):
     cfg = make_cfg(s, len({x[1] for x in data}), True)
     if not cfg.MODEL.BACKBONE.INNER_SUB or cfg.MODEL.LOSSES.CE.VIEW_ID or cfg.MODEL.LOSSES.CE.VIEW_OREG:
         raise ValueError('Expected VDT view token enabled and view losses disabled')
-    dataset = CommDataset(data, build_transforms(cfg, is_train=True), relabel=True)
+    dataset = CommDataset(data, build_transforms(cfg, is_train=True), relabel=True, image_format='RGB' if s['DATASET'] == 'cp2108' else None)
     loader = build_reid_train_loader(cfg, train_set=dataset)
     model = build_model(cfg)
     start_round = 0
@@ -71,6 +71,8 @@ def train(s):
     print('View ID and orthogonality losses disabled.', flush=True)
     iteration = iter(loader)
     for round_no in range(start_round, s['ROUNDS']):
+        if round_no >= s.get('STOP_ROUND', s['ROUNDS']):
+            break
         optimizer, _ = build_optimizer(cfg, model, contiguous=False)
         scaler = torch.cuda.amp.GradScaler(enabled=s['AMP'] and s['DEVICE'].startswith('cuda'))
         with EventStorage() as storage:
