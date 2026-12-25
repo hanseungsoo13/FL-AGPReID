@@ -400,3 +400,18 @@ def test_existing_methods_match_pre_refactor(monkeypatch, tmp_path, variant):
     for client in old['clients']:
         for key in old['clients'][client]:
             torch.testing.assert_allclose(old['clients'][client][key], new['clients'][client][key], rtol=0, atol=0)
+
+
+def test_existing_output_directory_creates_new_fastreid_run(monkeypatch, tmp_path):
+    import hashlib
+    weights = tmp_path / 'pretrained.pth'
+    weights.touch()
+    output = tmp_path / 'old-run'
+    _execute(current, monkeypatch, output, weights)
+    original = output / 'checkpoint.pth'
+    old_hash = hashlib.sha256(original.read_bytes()).hexdigest()
+    _execute(current, monkeypatch, output, weights)
+    newer = tmp_path / 'old-run__run02' / 'checkpoint.pth'
+    assert newer.is_file()
+    assert hashlib.sha256(original.read_bytes()).hexdigest() == old_hash
+    assert torch.load(str(newer), map_location='cpu')['settings']['OUTPUT'] == str(newer.parent)

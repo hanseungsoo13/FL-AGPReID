@@ -13,8 +13,10 @@ configuration, or `BACKEND: torchvision_resnet50` for the legacy torchvision
 ResNet-50 encoder with its 512-dimensional bottleneck. These are distinct model
 architectures and checkpoint formats; do not interchange their weights. The
 ResNet example configurations cover camera FedAvg, view FedAvg, and camera MEDA.
-Paths, device, output directory, and training duration are YAML settings. Choose
-a fresh output directory to preserve earlier runs.
+Paths, device, output directory, and training duration are YAML settings. If an
+output directory already exists, training creates a new directory with a suffix
+such as `__run02` and prints the actual path. Existing runs are preserved; a
+resume from an existing output also writes to a newly allocated directory.
 
 Evaluate either supported checkpoint format with:
 
@@ -30,6 +32,9 @@ WORKERS: 4
 ```bash
 python tools/eval_federated.py --config-file eval.yml
 ```
+
+When an evaluation JSON already exists, the evaluator writes a suffixed file
+such as `eval__run02.json` and prints its path.
 
 The model-specific feature extraction paths are retained; retrieval reports ALL,
 AA/GG/AG/GA and camera-pair metrics where the dataset permits them. An empty

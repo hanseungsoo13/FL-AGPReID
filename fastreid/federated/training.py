@@ -22,6 +22,7 @@ from .conflict_aggregation import conflict_aggregate
 from .early_consistency import early_patch_tokens, patch_consistency_loss
 from .mixed_partition import mixed_clients
 from .report import fastreid_manifest
+from .output_paths import reserve_run_directory
 from .feature_perturbation import (make_teachers, make_cross_teachers, make_matched_teachers,
     feature_shift, matched_feature_shift, perturbed_triplet as feature_perturbed_triplet)
 from .direction_perturbation import (oracle_directions_for_round, mean_directions,
@@ -51,7 +52,7 @@ def make_cfg(s, num_classes, pretrain):
 
 
 def train(settings, save_start_round0=False, client_partition=None, perturbation=None):
-    s = settings
+    s = dict(settings)
     if not isinstance(s.get('CHECKPOINT_PERIOD', 1), int) or s.get('CHECKPOINT_PERIOD', 1) < 1:
         raise ValueError('CHECKPOINT_PERIOD must be a positive integer')
     if not isinstance(s.get('ROUND_CHECKPOINT_PERIOD', 1), int) or s.get('ROUND_CHECKPOINT_PERIOD', 1) < 1:
@@ -73,8 +74,6 @@ def train(settings, save_start_round0=False, client_partition=None, perturbation
     if early_enabled and (s['DATASET'] != 'cargo' or s['METHOD'] != 'fedavg' or s.get('CLIENT_SPLIT') != 'view' or s.get('CAMERA_OBJECTIVE', 'baseline') not in ('baseline', 'prototype') or s.get('VIEW_SAM', 'none') != 'none' or s.get('EARLY_BLOCK') != 6 or blocks or conflict_group):
         raise ValueError('Early consistency requires CARGO view FedAvg at block 6')
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
-    if Path(s['OUTPUT']).exists():
-        raise FileExistsError('Choose a new OUTPUT directory: {}'.format(s['OUTPUT']))
     if not Path(s['PRETRAIN']).is_file():
         raise FileNotFoundError('Pretrained VDT weights missing: {}'.format(s['PRETRAIN']))
     data, _, _ = load_data(s)
@@ -114,7 +113,9 @@ def train(settings, save_start_round0=False, client_partition=None, perturbation
     for name, items in clients.items():
         if len({x[1] for x in items}) < batch // instances or len(items) < batch:
             raise ValueError('{} has too few IDs or images for the configured batch'.format(name))
-    output = Path(s['OUTPUT']); output.mkdir(parents=True)
+    output = reserve_run_directory(s['OUTPUT'])
+    s['OUTPUT'] = str(output)
+    print('Output directory: {}'.format(output), flush=True)
     states, sizes, loaders, cfgs = {}, {}, {}, {}
     initial = None
     for name, items in clients.items():

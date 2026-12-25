@@ -140,3 +140,74 @@ def test_centralized_rejects_legacy_fedavg_checkpoint():
                   'torch_state': None, 'cuda_states': [], 'covariance': None}
     with pytest.raises(ValueError, match='method'):
         _validate_resume(checkpoint, {'METHOD': 'centralized'})
+
+
+def test_existing_output_directory_creates_new_resnet_run(tmp_path, monkeypatch):
+    import hashlib
+    test_resnet_training_paths_save_valid_checkpoint(tmp_path, monkeypatch, 'centralized', 'baseline')
+    first = tmp_path / 'out' / 'round_0002.pth'
+    original_hash = hashlib.sha256(first.read_bytes()).hexdigest()
+    test_resnet_training_paths_save_valid_checkpoint(tmp_path, monkeypatch, 'centralized', 'baseline')
+    second = tmp_path / 'out__run02' / 'round_0002.pth'
+    assert second.is_file()
+    assert hashlib.sha256(first.read_bytes()).hexdigest() == original_hash
+    checkpoint = torch.load(str(second), map_location='cpu')
+    assert checkpoint['config']['OUTPUT'] == str(tmp_path / 'out__run02')
+
+
+def test_resume_in_existing_output_preserves_previous_checkpoint(tmp_path, monkeypatch):
+    import hashlib
+    from fastreid.federated import resnet_training as training
+    test_resnet_training_paths_save_valid_checkpoint(tmp_path, monkeypatch, 'fedavg', 'moon')
+    original = tmp_path / 'out' / 'round_0002.pth'
+    before = hashlib.sha256(original.read_bytes()).hexdigest()
+    cfg = dict(torch.load(str(original), map_location='cpu')['config'])
+    cfg['RESUME_CHECKPOINT'] = str(tmp_path / 'out' / 'round_0001.pth')
+    training.train(cfg)
+    resumed = tmp_path / 'out__run02' / 'round_0002.pth'
+    assert resumed.is_file()
+    assert hashlib.sha256(original.read_bytes()).hexdigest() == before
+    assert torch.load(str(resumed), map_location='cpu')['config']['OUTPUT'] == str(resumed.parent)
+
+
+def test_centralized_preserves_momentum_and_exact_resume(tmp_path, monkeypatch):
+    from fastreid.federated import resnet_training as training
+    groups = {cam: [('x', pid, cam) for pid in (1, 2) for _ in range(2)] for cam in (0, 2)}
+    monkeypatch.setattr(training, 'load_splits', lambda *args: (groups, [], []))
+    monkeypatch.setattr(training, 'Images', Samples)
+    monkeypatch.setattr(training, 'Encoder', TinyEncoder)
+    seen_momentum = []
+    original_step = torch.optim.SGD.step
+    def capture_step(optimizer, *args, **kwargs):
+        seen_momentum.append(any('momentum_buffer' in state for state in optimizer.state.values()))
+        return original_step(optimizer, *args, **kwargs)
+    monkeypatch.setattr(torch.optim.SGD, 'step', capture_step)
+    cfg = {'DATASET': 'agreidv2', 'DATA_ROOT': 'unused', 'PRETRAIN': 'unused',
+           'DEVICE': 'cpu', 'SEED': 42, 'ROUNDS': 2, 'LOCAL_EPOCHS': 1,
+           'BATCH_SIZE': 4, 'WORKERS': 0, 'LR': .005, 'SAVE_EVERY': 1,
+           'SAVE_AFTER': 0, 'CLIENT_GROUPING': 'camera', 'NUM_INSTANCES': 2,
+           'TRIPLET_MARGIN': .3, 'TRIPLET_WEIGHT': 1., 'METHOD': 'centralized',
+           'BACKEND': 'torchvision_resnet50', 'OUTPUT': str(tmp_path / 'out')}
+    training.train(cfg)
+    first = torch.load(str(tmp_path / 'out' / 'round_0001.pth'), map_location='cpu')
+    full = torch.load(str(tmp_path / 'out' / 'round_0002.pth'), map_location='cpu')
+    assert seen_momentum[:4] == [False, True, True, True]
+    assert first['optimizer_state']['state']
+    assert all('momentum_buffer' in state for state in first['optimizer_state']['state'].values())
+    resumed_cfg = dict(cfg, OUTPUT=str(tmp_path / 'resumed'),
+                       RESUME_CHECKPOINT=str(tmp_path / 'out' / 'round_0001.pth'))
+    training.train(resumed_cfg)
+    resumed = torch.load(str(tmp_path / 'resumed' / 'round_0002.pth'), map_location='cpu')
+    for key in full['model']:
+        torch.testing.assert_allclose(full['model'][key], resumed['model'][key], rtol=0, atol=0)
+    for key in full['heads']['central']:
+        torch.testing.assert_allclose(full['heads']['central'][key], resumed['heads']['central'][key], rtol=0, atol=0)
+
+
+def test_centralized_legacy_resume_rejects_missing_optimizer_state():
+    from fastreid.federated.resnet_training import _validate_resume
+    cfg = {'METHOD': 'centralized'}
+    checkpoint = {'round': 1, 'config': cfg, 'random_state': None, 'numpy_state': None,
+                  'torch_state': None, 'cuda_states': [], 'covariance': None}
+    with pytest.raises(ValueError, match='optimizer'):
+        _validate_resume(checkpoint, cfg)

@@ -14,6 +14,7 @@ from fastreid.data.build import build_reid_train_loader
 from fastreid.data.transforms import build_transforms
 from fastreid.federated.data import load_data
 from fastreid.federated.training import make_cfg
+from fastreid.federated.output_paths import reserve_run_directory
 from fastreid.federated.snapshots import save_client_epoch, merge_client_epochs
 from fastreid.modeling import build_model
 from fastreid.solver import build_optimizer
@@ -29,12 +30,12 @@ def main():
     s = source['settings']
     if p.get('LAMBDA', 0):
         raise ValueError('Ditto regularization is not supported by this FT tool')
-    output = Path(p['OUTPUT'])
-    if output.exists(): raise FileExistsError('Choose a new OUTPUT directory: {}'.format(output))
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
     train, _, _ = load_data(s)
     ids = set(source['train_ids'])
-    output.mkdir(parents=True)
+    output = reserve_run_directory(p['OUTPUT'])
+    p['OUTPUT'] = str(output)
+    print('Output directory: {}'.format(output), flush=True)
     for view in ('Aerial', 'Ground'):
         items = [x for x in train if x[1] in ids and x[3] == view]
         state = source['clients'][view]

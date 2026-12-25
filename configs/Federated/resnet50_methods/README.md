@@ -10,9 +10,11 @@ Each run uses 300 communication rounds (300 epochs for centralized), one local
 epoch, batch size 32, four instances per identity, CE + batch-hard triplet,
 SGD with momentum 0.9, weight decay 0.0005 and Nesterov enabled. The base learning
 rate is 0.05; the ResNet backbone uses 0.005 as in the existing ResNet FedAvg
-runner. The optimizer is initialized at each local round, and at each centralized
-epoch, matching that runner's existing behavior. Checkpoints are saved at 150 and
-300. Every configuration has a distinct output path; select a new one for repeats.
+runner. The optimizer is initialized at each federated local round. Centralized runs
+retain SGD momentum across epochs and save optimizer state for exact resume; old
+centralized checkpoints without it remain available for evaluation only. No
+learning-rate scheduler is configured. Checkpoints are saved at 150 and 300. Every configuration has a distinct output path. If it already exists, a
+repeat uses a new `__run02` directory; the actual path is printed.
 
 The auxiliary loss weight is 1.0. MOON uses temperature 0.5 and frozen previous
 local/global encoders from the second round onwards. Prototype uses temperature

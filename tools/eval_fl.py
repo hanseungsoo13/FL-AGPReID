@@ -14,6 +14,7 @@ from fastreid.data.transforms import build_transforms
 from fastreid.federated.data import load_data
 from fastreid.federated.evaluation import retrieval_metrics
 from fastreid.federated.training import make_cfg
+from fastreid.federated.output_paths import write_unique_json
 from fastreid.modeling import build_model
 
 
@@ -88,7 +89,8 @@ def main():
     result = {'split': args.split, 'models': args.models, 'exclude_same_camera': not args.allow_same_camera, 'protocols': results}
     if args.local_model:
         result['local_model'] = args.local_model
-    with open(args.output, 'x') as f: json.dump(result, f, indent=2)
+    output = write_unique_json(args.output, result, allow_nan=True)
+    print('Saved {}'.format(output), flush=True)
     print(json.dumps(result, indent=2))
 
 if __name__ == '__main__': main()

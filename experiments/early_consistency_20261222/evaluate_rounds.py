@@ -4,6 +4,7 @@ import argparse,json,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
 import torch,yaml
+from fastreid.federated.output_paths import reserve_run_directory
 from fastreid.federated.data import load_data
 from fastreid.federated.training import make_cfg
 from fastreid.modeling import build_model
@@ -12,7 +13,7 @@ from tools.eval_camera_fl_fast import compute
 
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--config',required=True);args=ap.parse_args();s=yaml.safe_load(Path(args.config).read_text());out=Path(s['EVAL_OUTPUT']);out.mkdir(parents=True,exist_ok=False)
+    ap=argparse.ArgumentParser();ap.add_argument('--config',required=True);args=ap.parse_args();s=yaml.safe_load(Path(args.config).read_text());out=reserve_run_directory(s['EVAL_OUTPUT']);print('Output directory: {}'.format(out),flush=True)
     _,q,g=load_data(s)
     for r in s['EVAL_ROUNDS']:
         p=Path(s['OUTPUT'])/('round_%02d.pth'%r);c=torch.load(str(p),map_location='cpu')

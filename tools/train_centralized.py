@@ -20,6 +20,7 @@ from fastreid.data.datasets.agreidv2 import split_train_ids
 from fastreid.data.transforms import build_transforms
 from fastreid.federated.data import load_data
 from fastreid.federated.training import make_cfg
+from fastreid.federated.output_paths import reserve_run_directory
 from fastreid.modeling import build_model
 from fastreid.solver import build_optimizer
 from fastreid.utils.events import EventStorage
@@ -38,10 +39,8 @@ def training_steps(data, settings):
 
 
 def train(s):
+    s = dict(s)
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
-    output = Path(s['OUTPUT'])
-    if output.exists():
-        raise FileExistsError('Choose a new OUTPUT directory: {}'.format(output))
     if not Path(s['PRETRAIN']).is_file():
         raise FileNotFoundError('Pretrained weights missing: {}'.format(s['PRETRAIN']))
     data, _, _ = load_data(s)
@@ -64,7 +63,9 @@ def train(s):
         start_round = checkpoint['round']
         print('Resuming from epoch {}'.format(start_round), flush=True)
     model.train()
-    output.mkdir(parents=True)
+    output = reserve_run_directory(s['OUTPUT'])
+    s['OUTPUT'] = str(output)
+    print('Output directory: {}'.format(output), flush=True)
     total = s['ROUNDS'] * s['LOCAL_EPOCHS'] * steps
     warmup = max(1, int(total * s['WARMUP_FRACTION']))
     print('Centralized training: samples={} IDs={} client_sizes={} updates_per_round={} total_updates={}'.format(len(data), len({x[1] for x in data}), sizes, steps * s['LOCAL_EPOCHS'], total), flush=True)

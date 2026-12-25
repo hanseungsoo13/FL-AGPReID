@@ -14,6 +14,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT))
 from fastreid.federated.resnet50_fedavg import Encoder, Images, load_splits
 from fastreid.federated.checkpoints import load_checkpoint
+from fastreid.federated.output_paths import write_unique_json
 from fastreid.federated.data import camera_view
 from fastreid.federated.evaluation import compute
 
@@ -40,9 +41,6 @@ def extract(model, records, device, batch_size, workers):
 
 
 def evaluate(cfg, checkpoint=None):
-    output = Path(cfg['OUTPUT']).expanduser()
-    if output.exists():
-        raise FileExistsError(str(output))
     if checkpoint is None:
         _, checkpoint = load_checkpoint(Path(cfg['CHECKPOINT']).expanduser(), expected='resnet')
     root = Path(checkpoint['config']['DATA_ROOT']).expanduser()
@@ -62,8 +60,7 @@ def evaluate(cfg, checkpoint=None):
     result = compute(with_views(query, dataset), with_views(gallery, dataset), qvec, gvec, dataset)
     result.update({'dataset': dataset, 'checkpoint': cfg['CHECKPOINT'], 'round': checkpoint['round'],
                    'feature': 'normalized ResNet-50 512-dimensional encoder', 'test_time_flip': False})
-    with output.open('x') as f:
-        json.dump(result, f, indent=2, allow_nan=False)
+    output = write_unique_json(cfg['OUTPUT'], result)
     print(json.dumps(result['overall'], indent=2), flush=True)
     print('Saved {}'.format(output), flush=True)
 

@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import torch
 from fastreid.federated.checkpoints import load_checkpoint
+from fastreid.federated.output_paths import write_unique_json
 from fastreid.federated.data import load_data
 from fastreid.federated.evaluation import compute
 from fastreid.federated.training import make_cfg
@@ -32,7 +33,8 @@ def evaluate(checkpoint_path, output_path, batch_size=64, device=None, workers=N
     gvec = extract(model, cfg, gallery, batch_size, image_format).numpy()
     print('Computing retrieval metrics', flush=True)
     result = compute(query, gallery, qvec, gvec, s['DATASET'])
-    with Path(output_path).open('x') as f: json.dump(result, f, indent=2, allow_nan=False)
+    output = write_unique_json(output_path, result)
+    print('Saved {}'.format(output), flush=True)
     print(json.dumps(result['overall'], indent=2), flush=True)
 
 

@@ -17,6 +17,7 @@ from fastreid.federated.checkpoints import load_checkpoint
 from fastreid.federated.data import load_data, camera_label
 from fastreid.federated.evaluation import retrieval_metrics
 from fastreid.federated.training import make_cfg
+from fastreid.federated.output_paths import write_unique_json
 from fastreid.modeling import build_model
 
 
@@ -80,10 +81,8 @@ def main():
             gi = [i for i, x in enumerate(gallery) if x[2] == gc]
             result['camera_pairs']['{}-{}'.format(camera_label(qc, settings['DATASET']), camera_label(gc, settings['DATASET']))] = metrics(
                 [query[i] for i in qi], [gallery[i] for i in gi], qvec[qi], gvec[gi])
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open('x') as f:
-        json.dump(result, f, indent=2, allow_nan=False)
+    output = write_unique_json(args.output, result)
+    print('Saved {}'.format(output), flush=True)
     print(json.dumps(result['overall'], indent=2))
 
 

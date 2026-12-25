@@ -19,6 +19,7 @@ from fastreid.federated.camera_objectives import moon_loss, prototype_loss, rela
 from fastreid.federated.checkpoints import load_checkpoint
 from fastreid.federated.runner import run_rounds, run_clients
 from fastreid.federated.report import resnet_manifest
+from fastreid.federated.output_paths import reserve_run_directory
 
 
 
@@ -43,6 +44,8 @@ def _validate_resume(checkpoint, cfg):
         previous.pop('AUGMENTATION_SCALE', None)
     if previous != current:
         raise ValueError('Resume configuration differs from checkpoint')
+    if method == 'centralized' and checkpoint.get('round', 0) > 0 and 'optimizer_state' not in checkpoint:
+        raise ValueError('Centralized resume requires optimizer state; legacy checkpoints are evaluation-only')
     if cfg.get('OBJECTIVE') == 'moon' and checkpoint.get('round', 0) > 0 and 'previous_models' not in checkpoint:
         raise ValueError('MOON resume requires previous client models')
 
@@ -59,6 +62,7 @@ def restore_resume(checkpoint, cfg, device):
 
 
 def train(cfg):
+    cfg = dict(cfg)
     validate_legacy_settings(cfg)
     seed = cfg['SEED']
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed); torch.cuda.manual_seed_all(seed)
@@ -73,10 +77,10 @@ def train(cfg):
     groups, query, gallery = load_splits(cfg['DATA_ROOT'], cfg.get('DATASET', 'agreidv2'), cfg.get('CLIENT_GROUPING', 'camera'))
     if cfg.get('METHOD', 'fedavg') == 'centralized':
         groups = {'central': [record for client in sorted(groups) for record in groups[client]]}
-    out = Path(cfg['OUTPUT']).expanduser()
-    out.mkdir(parents=True, exist_ok=bool(resume))
-    if not (out / 'config.yml').exists():
-        (out / 'config.yml').write_text(yaml.safe_dump(cfg))
+    out = reserve_run_directory(cfg['OUTPUT'])
+    cfg['OUTPUT'] = str(out)
+    print('Output directory: {}'.format(out), flush=True)
+    (out / 'config.yml').write_text(yaml.safe_dump(cfg))
     datasets = {cam: Images(records, True) for cam, records in groups.items()}
     if cfg.get('TRIPLET_WEIGHT', 0) > 0:
         loaders = {cam: DataLoader(ds, batch_sampler=IdentityBatchSampler(ds, cfg['BATCH_SIZE'], cfg['NUM_INSTANCES']), num_workers=cfg['WORKERS']) for cam, ds in datasets.items()}
@@ -97,17 +101,20 @@ def train(cfg):
     heads = {cam: nn.Linear(512, len(ds.labels)).state_dict() for cam, ds in datasets.items()}
     covariance = None
     previous_models = {}
+    optimizer_state = None
     start_round = 0
     if resume is not None:
         global_state, heads, covariance, start_round = restore_resume(resume, cfg, device)
         if not meda:
             covariance = None
         previous_models = resume.get('previous_models', {})
+        optimizer_state = resume.get('optimizer_state') if centralized else None
         print('Resuming from round {}'.format(start_round), flush=True)
     def train_round(round_index):
-        nonlocal global_state, covariance
+        nonlocal global_state, covariance, optimizer_state
         states, sizes, losses, objective_losses, covariances, centered_batches = [], [], [], [], [], []
         def train_client(cam):
+            nonlocal optimizer_state
             model.load_state_dict(global_state); model.to(device).train()
             global_teacher = previous_teacher = prototypes = None
             if objective == 'moon' and round_index > 0:
@@ -145,6 +152,8 @@ def train(cfg):
                 [{'params': model.backbone.parameters(), 'lr': cfg['LR'] * .1},
                  {'params': model.bottleneck.parameters()}, {'params': head.parameters()}],
                 lr=cfg['LR'], momentum=.9, weight_decay=5e-4, nesterov=True)
+            if centralized and optimizer_state is not None:
+                optimizer.load_state_dict(optimizer_state)
             client_losses, client_objective_losses = [], []
             for epoch in range(cfg['LOCAL_EPOCHS']):
                 for batch_index, (images, labels) in enumerate(loaders[cam]):
@@ -182,6 +191,8 @@ def train(cfg):
                         break
             for handle in handles:
                 handle.remove()
+            if centralized:
+                optimizer_state = copy.deepcopy(optimizer.state_dict())
             heads[cam] = copy.deepcopy(head.cpu().state_dict())
             local_state = copy.deepcopy(model.cpu().state_dict())
             if objective == 'moon':
@@ -207,6 +218,8 @@ def train(cfg):
                 raise FileExistsError(str(path))
             checkpoint = {'round': round_index + 1, 'model': global_state, 'heads': heads,
                           'covariance': covariance, 'config': cfg}
+            if centralized:
+                checkpoint['optimizer_state'] = optimizer_state
             if objective == 'moon':
                 checkpoint['previous_models'] = previous_models
             checkpoint.update({'random_state': random.getstate(), 'numpy_state': np.random.get_state(),

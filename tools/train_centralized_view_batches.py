@@ -18,6 +18,7 @@ from fastreid.data.datasets.agreidv2 import split_train_ids
 from fastreid.data.transforms import build_transforms
 from fastreid.federated.data import load_data
 from fastreid.federated.training import make_cfg
+from fastreid.federated.output_paths import reserve_run_directory
 from fastreid.modeling import build_model
 from fastreid.modeling.heads.build import build_heads
 from fastreid.solver import build_optimizer
@@ -25,9 +26,8 @@ from fastreid.utils.events import EventStorage
 
 
 def train(s):
+    s = dict(s)
     random.seed(s['SEED']); np.random.seed(s['SEED']); torch.manual_seed(s['SEED'])
-    output = Path(s['OUTPUT'])
-    if output.exists(): raise FileExistsError(output)
     if not Path(s['PRETRAIN']).is_file(): raise FileNotFoundError(s['PRETRAIN'])
     data, _, _ = load_data(s)
     data, val = split_train_ids(data, s['VAL_FRACTION'], s['SEED'], s.get('TOY_IDS'))
@@ -67,7 +67,9 @@ def train(s):
     epoch_steps = sum(steps.values()) * s['LOCAL_EPOCHS']
     total = s['ROUNDS'] * epoch_steps
     warmup = max(1, int(total * s['WARMUP_FRACTION']))
-    output.mkdir(parents=True)
+    output = reserve_run_directory(s['OUTPUT'])
+    s['OUTPUT'] = str(output)
+    print('Output directory: {}'.format(output), flush=True)
     print('single-view batches; separate heads={}; sizes={}; classes={}; steps per epoch={}; total={}'.format(separate, sizes, ids if separate else len(all_ids), steps, total), flush=True)
     iters = {v: iter(loader) for v, loader in loaders.items()}
     for epoch in range(start_epoch, s['ROUNDS']):
