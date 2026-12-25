@@ -1,0 +1,5 @@
+CHECKPOINT: logs/cargo_resnet50_camera_prototype_lr005_300_seed42/round_0300.pth
+OUTPUT: logs/cargo_resnet50_camera_prototype_lr005_300_seed42/eval_round0300.json
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
