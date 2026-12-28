@@ -1,0 +1,5 @@
+CHECKPOINT: ../MEDA/runs/agreidv2_meda_ag_triplet_300_seed42/round_0300.pth
+OUTPUT: experiments/agreidv2_resnet_eval_20261223/view_meda_300.json
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
