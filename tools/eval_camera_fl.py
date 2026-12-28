@@ -44,17 +44,60 @@ def metrics(query, gallery, qvec, gvec):
     return out
 
 
+
+AGREID_PROTOCOLS = {
+    'exp1': 'exp1_aerial_to_cctv.txt',
+    'exp2': 'exp2_aerial_to_wearable.txt',
+    'exp4': 'exp4_cctv_to_aerial.txt',
+    'exp5': 'exp5_wearable_to_aerial.txt',
+}
+
+
+def select_agreid_protocol(root, listing, query, gallery):
+    """Select exact query/gallery entries in the order specified by the list."""
+    root = Path(root).expanduser().resolve()
+    indices = {}
+    for kind, items in (('query', query), ('gallery', gallery)):
+        indices[kind] = {Path(item[0]).resolve().relative_to(root).as_posix(): i
+                         for i, item in enumerate(items)}
+    chosen = {'query': [], 'gallery': []}
+    seen = set()
+    for line in Path(listing).read_text().splitlines():
+        name = line.strip()
+        if not name:
+            continue
+        kind = name.split('/', 1)[0]
+        if kind not in indices or name not in indices[kind]:
+            raise ValueError('Protocol entry not present in query/gallery: {}'.format(name))
+        if name in seen:
+            raise ValueError('Duplicate protocol entry: {}'.format(name))
+        seen.add(name)
+        chosen[kind].append(indices[kind][name])
+    if not chosen['query'] or not chosen['gallery']:
+        raise ValueError('Protocol must include both query and gallery entries')
+    return chosen['query'], chosen['gallery']
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--checkpoint', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--batch-size', type=int, default=64)
+    parser.add_argument('--protocol', choices=sorted(AGREID_PROTOCOLS),
+                        help='Evaluate one AG-ReID v2 protocol list; otherwise evaluate all images')
     args = parser.parse_args()
     checkpoint = torch.load(args.checkpoint, map_location='cpu')
     settings = checkpoint['settings']
     if settings.get('CLIENT_SPLIT', 'view') not in ('camera', 'view') or checkpoint['global_backbone'] is None:
         raise ValueError('Expected a camera-client FedAvg global checkpoint')
     _, query, gallery = load_data(settings)
+    if args.protocol:
+        if settings['DATASET'] != 'agreidv2':
+            raise ValueError('--protocol is available only for AG-ReID v2')
+        data_root = Path(settings['DATA_ROOT']).expanduser()
+        listing = data_root.parent / AGREID_PROTOCOLS[args.protocol]
+        qi, gi = select_agreid_protocol(data_root, listing, query, gallery)
+        query, gallery = [query[i] for i in qi], [gallery[i] for i in gi]
     client = next(iter(checkpoint['clients'].values()))
     cfg = make_cfg(settings, client['heads.weight'].shape[0], False)
     model = build_model(cfg)
@@ -62,6 +105,17 @@ def main():
     model.eval()
     image_format = 'RGB' if settings['DATASET'] == 'cp2108' else None
     qvec, gvec = extract(model, cfg, query, args.batch_size, image_format), extract(model, cfg, gallery, args.batch_size, image_format)
+    if args.protocol:
+        result = {'split': 'test', 'dataset': 'agreidv2', 'protocol': args.protocol,
+                  'protocol_file': str(listing), 'models': 'global',
+                  'exclude_same_camera': True, 'query_count': len(query),
+                  'gallery_count': len(gallery), 'metrics': metrics(query, gallery, qvec, gvec)}
+        output = Path(args.output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open('x') as f:
+            json.dump(result, f, indent=2, allow_nan=False)
+        print(json.dumps(result, indent=2))
+        return
     result = {'split': 'official_test', 'models': 'global', 'exclude_same_camera': True,
               'overall': metrics(query, gallery, qvec, gvec), 'camera_pairs': {}}
     result['view_protocols'] = {}
