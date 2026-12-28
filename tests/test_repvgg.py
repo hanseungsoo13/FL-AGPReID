@@ -1,32 +1,44 @@
-import sys
 import unittest
 
 import torch
 
-sys.path.append('.')
 from fastreid.config import get_cfg
 from fastreid.modeling.backbones import build_backbone
 
 
 class MyTestCase(unittest.TestCase):
-    def test_fusebn(self):
+    def check_fusebn(self, depth):
+        torch.manual_seed(0)
         cfg = get_cfg()
-        cfg.defrost()
         cfg.MODEL.BACKBONE.NAME = 'build_repvgg_backbone'
-        cfg.MODEL.BACKBONE.DEPTH = 'B1g2'
+        cfg.MODEL.BACKBONE.DEPTH = depth
         cfg.MODEL.BACKBONE.PRETRAIN = False
         model = build_backbone(cfg)
-        model.eval()
+        # Give each BN non-trivial statistics; the defaults would hide fusion errors.
+        for module in model.modules():
+            if isinstance(module, torch.nn.BatchNorm2d):
+                module.running_mean.uniform_(-0.5, 0.5)
+                module.running_var.uniform_(0.5, 2.0)
+                torch.nn.init.uniform_(module.weight, 0.5, 1.5)
+                torch.nn.init.uniform_(module.bias, -0.5, 0.5)
+        model.double().eval()
 
-        test_inp = torch.randn((1, 3, 256, 128))
+        inputs = torch.randn(2, 3, 64, 32, dtype=torch.float64)
+        with torch.no_grad():
+            expected = model(inputs)
+            model.deploy(mode=True)
+            fused = model(inputs)
 
-        y = model(test_inp)
+        self.assertFalse(any(isinstance(m, torch.nn.BatchNorm2d) for m in model.modules()))
+        self.assertGreater(expected.abs().max().item(), 0)
+        error = (fused - expected).abs().max() / expected.abs().max()
+        self.assertLess(error.item(), 1e-6)
 
-        model.deploy(mode=True)
-        from ipdb import set_trace; set_trace()
-        fused_y = model(test_inp)
+    def test_fusebn(self):
+        self.check_fusebn('A0')
 
-        print("final error :", torch.max(torch.abs(fused_y - y)).item())
+    def test_fusebn_with_groups(self):
+        self.check_fusebn('B1g2')
 
 
 if __name__ == '__main__':
