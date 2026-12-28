@@ -117,6 +117,18 @@ CUDA_VISIBLE_DEVICES=6 python tools/train_fl.py --config-file configs/Federated/
 CUDA_VISIBLE_DEVICES=6 python tools/eval_camera_fl.py --checkpoint logs/agreidv2_camera_vit_fedavg_60rounds_seed42/checkpoint.pth --output logs/agreidv2_camera_vit_fedavg_60rounds_seed42/test.json
 ```
 
+To evaluate the exact AG-ReID v2 protocol list (rather than all camera images),
+use `--protocol exp1` (C0→C3), `exp2` (C0→C2), `exp4` (C3→C0), or
+`exp5` (C2→C0). For example:
+
+```bash
+CUDA_VISIBLE_DEVICES=6 python tools/eval_camera_fl.py --checkpoint logs/agreidv2_camera_vit_fedavg_60rounds_seed42/checkpoint.pth --protocol exp1 --output logs/agreidv2_camera_vit_fedavg_60rounds_seed42/exp1.json
+```
+
+The experiment list files must be alongside the `AG-ReID.v2` directory. The
+existing evaluator's same-camera and duplicate-image filtering still applies;
+match the published protocol's metric details before comparing results.
+
 ### AG-ReID v2 camera-client ResNet-50 FedAvg
 
 The ResNet-50 experiment uses the existing camera split and retrieval metrics,
