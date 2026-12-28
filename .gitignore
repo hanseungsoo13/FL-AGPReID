@@ -42,3 +42,6 @@ venv/
 .env
 .env.*
 !.env.example
+
+# Local analysis outputs and scripts; not published.
+/analysis/
