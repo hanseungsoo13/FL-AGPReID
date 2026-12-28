@@ -1,0 +1,5 @@
+CHECKPOINT: logs/agreidv2_resnet50_shared_centralized_persistent_momentum_300_seed42/round_0300.pth
+OUTPUT: logs/agreidv2_resnet50_shared_centralized_persistent_momentum_300_seed42/eval_round0300.json
+DEVICE: cuda:0
+BATCH_SIZE: 64
+WORKERS: 4
