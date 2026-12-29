@@ -1,0 +1,5 @@
+BATCH_SIZE: 64
+CHECKPOINT: logs/cargo_resnet50_camera_fedavg_lr0005_300_seed42_20261229/round_0300.pth
+DEVICE: cuda:0
+OUTPUT: logs/cargo_resnet50_camera_fedavg_lr0005_300_seed42_20261229/eval_round0300.json
+WORKERS: 4
