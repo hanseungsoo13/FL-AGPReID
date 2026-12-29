@@ -1,0 +1,8 @@
+BATCH_SIZE: 32
+DATASET: agreidv2
+DATA_ROOT: ~/dataset/ReID/AG-ReID_v2/AG-ReID.v2
+LR: 0.05
+NUM_INSTANCES: 4
+PRETRAIN: ~/.cache/torch/hub/checkpoints/resnet50-0676ba61.pth
+TRIPLET_MARGIN: 0.3
+TRIPLET_WEIGHT: 1.0
