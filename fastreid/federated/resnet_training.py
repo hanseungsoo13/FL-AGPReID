@@ -15,7 +15,7 @@ import yaml
 from fastreid.federated.resnet50_fedavg import Encoder, Images, load_splits, should_save_checkpoint, weighted_state, validate_legacy_settings
 from fastreid.federated.resnet_triplet import IdentityBatchSampler, batch_hard_triplet
 from fastreid.federated.meda import augmented_logits, covariance_max_eigenvalue
-from fastreid.federated.camera_objectives import moon_loss, prototype_loss, relaxed_contrastive_loss
+from fastreid.federated.camera_objectives import average_prototypes, moon_loss, prototype_loss, relaxed_contrastive_loss
 from fastreid.federated.checkpoints import load_checkpoint
 from fastreid.federated.runner import run_rounds, run_clients
 from fastreid.federated.report import resnet_manifest
@@ -110,9 +110,34 @@ def train(cfg):
         previous_models = resume.get('previous_models', {})
         optimizer_state = resume.get('optimizer_state') if centralized else None
         print('Resuming from round {}'.format(start_round), flush=True)
+    def extract_prototypes(cam):
+        """Mean feature per local identity, using the loaded model in eval mode."""
+        model.eval()
+        proto_loader = DataLoader(Images(groups[cam], False), batch_size=cfg['BATCH_SIZE'],
+                                  shuffle=False, num_workers=cfg['WORKERS'])
+        sums = torch.zeros((len(datasets[cam].labels), 512), device=device)
+        counts = torch.zeros(len(datasets[cam].labels), device=device)
+        with torch.no_grad():
+            for proto_images, proto_labels in proto_loader:
+                proto_labels = proto_labels.to(device)
+                values = model(proto_images.to(device)).float()
+                sums.index_add_(0, proto_labels, values)
+                counts.index_add_(0, proto_labels, torch.ones_like(proto_labels, dtype=torch.float))
+        if (counts == 0).any():
+            raise ValueError('Missing local prototype')
+        return sums / counts[:, None]
+
     def train_round(round_index):
         nonlocal global_state, covariance, optimizer_state
         states, sizes, losses, objective_losses, covariances, centered_batches = [], [], [], [], [], []
+        shared_prototypes = None
+        if objective == 'shared_prototype':
+            # Every client uses the same round-start global encoder, so the
+            # prototypes are in one feature space before they are averaged.
+            model.load_state_dict(global_state); model.to(device)
+            shared_prototypes = average_prototypes(
+                {cam: extract_prototypes(cam) for cam in sorted(loaders)},
+                {cam: datasets[cam].labels for cam in loaders})
         def train_client(cam):
             nonlocal optimizer_state
             model.load_state_dict(global_state); model.to(device).train()
@@ -125,21 +150,12 @@ def train(cfg):
                     for parameter in teacher.parameters():
                         parameter.requires_grad_(False)
             if objective == 'prototype':
-                model.eval()
-                proto_loader = DataLoader(Images(groups[cam], False), batch_size=cfg['BATCH_SIZE'],
-                                          shuffle=False, num_workers=cfg['WORKERS'])
-                sums = torch.zeros((len(datasets[cam].labels), 512), device=device)
-                counts = torch.zeros(len(datasets[cam].labels), device=device)
-                with torch.no_grad():
-                    for proto_images, proto_labels in proto_loader:
-                        proto_labels = proto_labels.to(device)
-                        values = model(proto_images.to(device)).float()
-                        sums.index_add_(0, proto_labels, values)
-                        counts.index_add_(0, proto_labels, torch.ones_like(proto_labels, dtype=torch.float))
-                if (counts == 0).any():
-                    raise ValueError('Missing local prototype')
-                prototypes = sums / counts[:, None]
+                prototypes = extract_prototypes(cam)
                 model.train()
+            elif objective == 'shared_prototype':
+                # Keep this client's identities as the candidates, as 'prototype' does.
+                labels_by_row = sorted(datasets[cam].labels.items(), key=lambda item: item[1])
+                prototypes = torch.stack([shared_prototypes[pid] for pid, _ in labels_by_row])
             captured, handles = {}, []
             if objective == 'fedrcl':
                 for layer in cfg['RCL_LAYERS']:
@@ -176,7 +192,7 @@ def train(cfg):
                             global_features = global_teacher(images)
                             previous_features = previous_teacher(images)
                         extra = moon_loss(features, global_features, previous_features, cfg['OBJECTIVE_TEMPERATURE'])
-                    elif objective == 'prototype':
+                    elif objective in ('prototype', 'shared_prototype'):
                         extra = prototype_loss(features, labels, prototypes, cfg['OBJECTIVE_TEMPERATURE'])
                     elif objective == 'fedrcl':
                         extra = torch.stack([relaxed_contrastive_loss(captured[layer], labels, cfg['OBJECTIVE_TEMPERATURE'], cfg['RCL_THRESHOLD'], cfg['RCL_BETA']) for layer in cfg['RCL_LAYERS']]).mean()

@@ -7,7 +7,7 @@ from torch.utils.data import Dataset
 from fastreid.federated.resnet50_fedavg import validate_legacy_settings
 
 
-@pytest.mark.parametrize('objective', ['moon', 'prototype', 'fedrcl'])
+@pytest.mark.parametrize('objective', ['moon', 'prototype', 'shared_prototype', 'fedrcl'])
 def test_resnet_method_config_is_supported(objective):
     cfg = {'METHOD': 'fedavg', 'OBJECTIVE': objective, 'OBJECTIVE_WEIGHT': 1.,
            'OBJECTIVE_TEMPERATURE': .1, 'TRIPLET_WEIGHT': 1.,
@@ -55,7 +55,7 @@ class TinyEncoder(nn.Module):
         return self.bottleneck(self.backbone(x))
 
 
-@pytest.mark.parametrize('method,objective', [('centralized', 'baseline'), ('fedavg', 'moon'), ('fedavg', 'prototype'), ('fedavg', 'fedrcl')])
+@pytest.mark.parametrize('method,objective', [('centralized', 'baseline'), ('fedavg', 'moon'), ('fedavg', 'prototype'), ('fedavg', 'shared_prototype'), ('fedavg', 'fedrcl')])
 def test_resnet_training_paths_save_valid_checkpoint(tmp_path, monkeypatch, method, objective):
     from fastreid.federated import resnet_training as training
     groups = {cam: [('x', pid, cam) for pid in (1, 2) for _ in range(2)] for cam in (0, 2)}
@@ -85,6 +85,32 @@ def test_resnet_training_paths_save_valid_checkpoint(tmp_path, monkeypatch, meth
         for key in ckpt['model']:
             torch.testing.assert_allclose(ckpt['model'][key], resumed['model'][key], rtol=0, atol=0)
     assert all(torch.isfinite(t).all() for t in ckpt['model'].values() if t.is_floating_point())
+
+
+def test_shared_prototypes_average_by_identity():
+    from fastreid.federated.camera_objectives import average_prototypes
+    # Identity 7 is row 1 for camera 0 and row 0 for camera 2.
+    shared = average_prototypes({0: torch.tensor([[1., 1.], [2., 0.]]), 2: torch.tensor([[4., 2.], [9., 9.]])},
+                                {0: {5: 0, 7: 1}, 2: {7: 0, 8: 1}})
+    assert {pid: value.tolist() for pid, value in shared.items()} == {5: [1., 1.], 7: [3., 1.], 8: [9., 9.]}
+
+
+def test_cameras_train_toward_the_same_shared_prototype(tmp_path, monkeypatch):
+    from fastreid.federated import resnet_training as training
+    # Identity 2 is in both cameras; 1 and 3 are in one camera each.
+    groups = {0: [('x', pid, 0) for pid in (1, 2) for _ in range(2)], 2: [('x', pid, 2) for pid in (2, 3) for _ in range(2)]}
+    monkeypatch.setattr(training, 'load_splits', lambda *args: (groups, [], []))
+    monkeypatch.setattr(training, 'Images', Samples)
+    monkeypatch.setattr(training, 'Encoder', TinyEncoder)
+    banks, original = [], training.prototype_loss
+    monkeypatch.setattr(training, 'prototype_loss', lambda f, y, p, t: banks.append(p.clone()) or original(f, y, p, t))
+    training.train({'DATASET': 'agreidv2', 'DATA_ROOT': 'unused', 'PRETRAIN': 'unused', 'DEVICE': 'cpu', 'SEED': 42,
+                    'ROUNDS': 1, 'LOCAL_EPOCHS': 1, 'BATCH_SIZE': 4, 'WORKERS': 0, 'LR': .005, 'SAVE_EVERY': 1,
+                    'METHOD': 'fedavg', 'OBJECTIVE': 'shared_prototype', 'OBJECTIVE_WEIGHT': 1.,
+                    'OBJECTIVE_TEMPERATURE': .1, 'OUTPUT': str(tmp_path / 'out')})
+    camera0, camera2 = banks
+    assert torch.equal(camera0[1], camera2[0])
+    assert not torch.equal(camera0[0], camera2[1])
 
 
 def test_eight_experiment_configs_are_complete():

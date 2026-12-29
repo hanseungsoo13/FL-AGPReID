@@ -15,6 +15,20 @@ def prototype_loss(features, labels, prototypes, temperature):
     return F.cross_entropy(logits, labels)
 
 
+def average_prototypes(prototypes, labels):
+    """Average each identity's client prototypes, giving every client equal weight.
+
+    prototypes: client -> (local classes, dim) tensor
+    labels: client -> {identity: row in that client's tensor}
+    Returns identity -> (dim,) tensor. All prototypes must come from one encoder.
+    """
+    collected = {}
+    for client in sorted(prototypes):
+        for pid, row in labels[client].items():
+            collected.setdefault(pid, []).append(prototypes[client][row])
+    return {pid: torch.stack(rows).mean(dim=0) for pid, rows in collected.items()}
+
+
 def snapshot_view_teachers(states, global_backbone, round_no):
     """Capture round-start local backbones before sequential client updates."""
     if set(states) != {'Aerial', 'Ground'}:

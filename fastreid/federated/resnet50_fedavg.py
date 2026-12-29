@@ -36,7 +36,7 @@ def validate_legacy_settings(settings):
     elif 'WARMUP_ROUNDS' in settings or 'AUGMENTATION_SCALE' in settings:
         raise ValueError('MEDA settings require METHOD: meda')
     objective = settings.get('OBJECTIVE', 'baseline')
-    if objective not in ('baseline', 'moon', 'prototype', 'fedrcl'):
+    if objective not in ('baseline', 'moon', 'prototype', 'shared_prototype', 'fedrcl'):
         raise ValueError('Unsupported OBJECTIVE')
     if objective != 'baseline':
         if method != 'fedavg':

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: run.sh GPU METHOD   METHOD: centralized, fedavg, prototype, fedrcl
+# Usage: run.sh GPU METHOD   METHOD: centralized, fedavg, prototype, fedrcl, prototype_ce, shared_prototype_ce
 # Trains, then evaluates rounds 150 and 300. Stops at the first failure.
 set -euo pipefail
 gpu=$1; method=$2
